@@ -113,6 +113,13 @@ export const Navbar: React.FC<NavbarProps> = ({
     };
   }, []);
 
+  // Automatically close mobile drawer and menus whenever the active route changes (including browser Back)
+  useEffect(() => {
+    setMobileMenuOpen(false);
+    setProductsOpen(false);
+    setProfileOpen(false);
+  }, [activeView]);
+
   const isProductsActive = PRODUCT_VIEWS.includes(activeView);
 
   const navLinkClass = (active: boolean) =>
@@ -135,7 +142,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-[#FAF9F5]/95 backdrop-blur-sm border-b border-[#E5E3DC]">
+    <header className="sticky top-0 z-50 bg-[#FAF9F5]/95 backdrop-blur-sm border-b border-[#E5E3DC]">
       <div className="max-w-[1440px] mx-auto px-4 lg:px-6 h-16 flex items-center justify-between gap-3">
         {/* Left: Agro Connect Brand Logo */}
         <button
@@ -428,92 +435,111 @@ export const Navbar: React.FC<NavbarProps> = ({
           {/* Mobile Menu Trigger (< xl) */}
           <button
             type="button"
+            data-testid="mobile-menu-trigger"
             onClick={() => setMobileMenuOpen((m) => !m)}
+            aria-expanded={mobileMenuOpen}
             aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            className="xl:hidden h-9 w-9 rounded-lg border border-[#E5E3DC] bg-white text-[#143A28] flex items-center justify-center cursor-pointer shrink-0"
+            className="xl:hidden min-h-[44px] min-w-[44px] h-11 w-11 sm:h-9 sm:w-9 sm:min-h-[36px] sm:min-w-[36px] rounded-lg border border-[#E5E3DC] bg-white text-[#143A28] flex items-center justify-center cursor-pointer shrink-0 pointer-events-auto"
           >
-            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            {mobileMenuOpen ? <X className="w-5 h-5 sm:w-4 sm:h-4" /> : <Menu className="w-5 h-5 sm:w-4 sm:h-4" />}
           </button>
         </div>
       </div>
 
       {/* Responsive Drawer (< xl) */}
       {mobileMenuOpen && (
-        <div className="xl:hidden bg-white border-t border-[#E5E3DC] px-4 py-4 space-y-4">
-          <label className="flex md:hidden items-center gap-2 px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5]">
-            <MapPin className="w-4 h-4 text-[#2D5A43] shrink-0" />
-            <select
-              aria-label="Mobile Mandal Selector"
-              value={selectedMandal}
-              onChange={(e) => onSelectMandal(e.target.value)}
-              className="w-full bg-transparent text-[13.5px] font-medium text-[#143A28] focus:outline-none"
-            >
-              <option value="All Mandals">All Mandals</option>
-              {MANDALS.map((m) => (
-                <option key={m.id} value={m.name}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </label>
+        <>
+          <div
+            className="xl:hidden fixed inset-0 top-16 z-40 bg-[#143A28]/25"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-hidden="true"
+          />
+          <div
+            data-testid="mobile-nav-drawer"
+            className="xl:hidden relative z-50 pointer-events-auto bg-white border-t border-[#E5E3DC] px-4 py-4 space-y-4 max-h-[calc(100vh-64px)] overflow-y-auto shadow-lg"
+          >
+            <label className="flex md:hidden items-center gap-2 px-3 min-h-[44px] rounded-lg border border-[#E5E3DC] bg-[#FAF9F5]">
+              <MapPin className="w-4 h-4 text-[#2D5A43] shrink-0" />
+              <select
+                aria-label="Mobile Mandal Selector"
+                value={selectedMandal}
+                onChange={(e) => onSelectMandal(e.target.value)}
+                className="w-full bg-transparent text-[14px] font-medium text-[#143A28] focus:outline-none min-h-[40px]"
+              >
+                <option value="All Mandals">All Mandals</option>
+                {MANDALS.map((m) => (
+                  <option key={m.id} value={m.name}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </label>
 
-          <div className="space-y-1">
-            <button
-              type="button"
-              onClick={() => go('home')}
-              className="w-full text-left px-3 py-2 rounded-lg text-[14px] font-semibold text-[#143A28] hover:bg-[#FAF9F5]"
-            >
-              Home
-            </button>
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                data-testid="mobile-nav-home"
+                onClick={() => go('home')}
+                className={`w-full text-left px-3.5 min-h-[44px] flex items-center rounded-lg text-[14.5px] font-semibold cursor-pointer pointer-events-auto ${
+                  activeView === 'home'
+                    ? 'bg-[#EFECE3] text-[#143A28]'
+                    : 'text-[#143A28] hover:bg-[#FAF9F5]'
+                }`}
+              >
+                Home
+              </button>
 
-            <div className="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#5D6B63]">
-              Products
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {PRODUCT_DROPDOWN_ITEMS.map((item) => (
-                <button
-                  key={item.view}
-                  type="button"
-                  onClick={() => go(item.view)}
-                  className={`text-left px-3 py-2 rounded-lg text-[13px] font-medium border ${
-                    activeView === item.view
-                      ? 'bg-[#EFECE3] border-[#143A28] text-[#143A28] font-semibold'
-                      : 'bg-[#FAF9F5] border-[#E5E3DC] text-[#2B3A32]'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
+              <div className="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-[#5D6B63]">
+                Products
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {PRODUCT_DROPDOWN_ITEMS.map((item) => (
+                  <button
+                    key={item.view}
+                    type="button"
+                    data-testid={`mobile-nav-${item.view}`}
+                    onClick={() => go(item.view)}
+                    className={`text-left px-3.5 min-h-[44px] flex items-center rounded-lg text-[13.5px] font-medium border cursor-pointer pointer-events-auto ${
+                      activeView === item.view
+                        ? 'bg-[#EFECE3] border-[#143A28] text-[#143A28] font-semibold'
+                        : 'bg-[#FAF9F5] border-[#E5E3DC] text-[#2B3A32]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
 
-            <div className="pt-2 space-y-1">
-              {(
-                [
-                  ['equipment', 'Agriculture Equipment'],
-                  ['services', 'Farmer Services'],
-                  ['wholesale', 'Wholesale & Distribution'],
-                  ['become-dealer', 'Become a Dealer'],
-                  ['about', 'About Us'],
-                  ['contact', 'Contact Us'],
-                  ['admin', 'Admin Verification Panel'],
-                ] as const
-              ).map(([view, label]) => (
-                <button
-                  key={view}
-                  type="button"
-                  onClick={() => go(view)}
-                  className={`w-full text-left px-3 py-2 rounded-lg text-[13.5px] font-medium ${
-                    activeView === view
-                      ? 'bg-[#EFECE3] text-[#143A28] font-semibold'
-                      : 'text-[#2B3A32] hover:bg-[#FAF9F5]'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+              <div className="pt-2 space-y-1">
+                {(
+                  [
+                    ['equipment', 'Agriculture Equipment'],
+                    ['services', 'Farmer Services'],
+                    ['wholesale', 'Wholesale & Distribution'],
+                    ['become-dealer', 'Become a Dealer'],
+                    ['about', 'About Us'],
+                    ['contact', 'Contact Us'],
+                    ['admin', 'Admin Verification Panel'],
+                  ] as const
+                ).map(([view, label]) => (
+                  <button
+                    key={view}
+                    type="button"
+                    data-testid={`mobile-nav-${view}`}
+                    onClick={() => go(view)}
+                    className={`w-full text-left px-3.5 min-h-[44px] flex items-center rounded-lg text-[14px] font-medium cursor-pointer pointer-events-auto ${
+                      activeView === view
+                        ? 'bg-[#EFECE3] text-[#143A28] font-semibold'
+                        : 'text-[#2B3A32] hover:bg-[#FAF9F5]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
+        </>
       )}
     </header>
   );

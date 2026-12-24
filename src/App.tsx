@@ -18,6 +18,7 @@ import { AuthModal } from './components/AuthModal';
 import { useAuth } from './context/AuthContext';
 import { createInitialPlatformState } from './data/seedData';
 import { resolveIntentRoute } from './utils/agroLogic';
+import { getPathForView, parseRoutePathname } from './utils/routing';
 import type {
   AgriOrderRecord,
   AgriProduct,
@@ -43,7 +44,9 @@ export default function App() {
   } = useAuth();
 
   const [state, setState] = useState<PlatformState>(() => createInitialPlatformState());
-  const [activeView, setActiveView] = useState<AppView>('home');
+  const [activeView, setActiveView] = useState<AppView>(() =>
+    typeof window !== 'undefined' ? parseRoutePathname(window.location.pathname).view : 'home'
+  );
   const [selectedMandal, setSelectedMandal] = useState<string>('Siddipet Mandal');
   const [catalogSearchPreset, setCatalogSearchPreset] = useState<string>('');
   const [equipmentModePreset, setEquipmentModePreset] = useState<'rent' | 'buy'>('rent');
@@ -60,6 +63,35 @@ export default function App() {
   const [bookingEquipment, setBookingEquipment] = useState<EquipmentItem | null>(null);
   const [mapFocusId, setMapFocusId] = useState<string | null>(null);
   const [mapInitialTab, setMapInitialTab] = useState<'available' | 'requests'>('available');
+
+  // Sync browser History API (popstate) so hardware/browser Back returns to prior in-app view
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    // Normalize unmatched URLs (catch-all fallback) to Home without adding extra history entry
+    const initial = parseRoutePathname(window.location.pathname);
+    if (!initial.matched) {
+      window.history.replaceState({ view: 'home' }, '', '/');
+    } else if (!window.history.state?.view) {
+      window.history.replaceState({ view: initial.view }, '', getPathForView(initial.view));
+    }
+
+    const handlePopState = (event: PopStateEvent) => {
+      const historyState = event.state as
+        | { view?: AppView; equipmentMode?: 'rent' | 'buy'; dealerTrack?: 'owner' | 'dealer' | 'farmer' }
+        | null;
+      const parsed = parseRoutePathname(window.location.pathname);
+      const nextView = historyState?.view ?? parsed.view;
+
+      if (historyState?.equipmentMode) setEquipmentModePreset(historyState.equipmentMode);
+      if (historyState?.dealerTrack) setDealerTrackPreset(historyState.dealerTrack);
+      setActiveView(nextView);
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   // Hydrate live marketplace catalog/orders state from Express backend
   const fetchState = useCallback(async () => {
@@ -89,16 +121,34 @@ export default function App() {
 
   const cartCount = cartItems.reduce((sum, entry) => sum + entry.quantity, 0);
 
-  const handleNavigate = (
-    view: AppView,
-    opts?: { search?: string; equipmentMode?: 'rent' | 'buy'; dealerTrack?: 'owner' | 'dealer' | 'farmer' }
-  ) => {
-    setCatalogSearchPreset(opts?.search ?? '');
-    if (opts?.equipmentMode) setEquipmentModePreset(opts.equipmentMode);
-    if (opts?.dealerTrack) setDealerTrackPreset(opts.dealerTrack);
-    setActiveView(view);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
+  const handleNavigate = useCallback(
+    (
+      view: AppView,
+      opts?: { search?: string; equipmentMode?: 'rent' | 'buy'; dealerTrack?: 'owner' | 'dealer' | 'farmer' }
+    ) => {
+      setCatalogSearchPreset(opts?.search ?? '');
+      if (opts?.equipmentMode) setEquipmentModePreset(opts.equipmentMode);
+      if (opts?.dealerTrack) setDealerTrackPreset(opts.dealerTrack);
+      setActiveView(view);
+
+      if (typeof window !== 'undefined') {
+        const targetPath = getPathForView(view);
+        if (window.location.pathname !== targetPath) {
+          window.history.pushState(
+            {
+              view,
+              equipmentMode: opts?.equipmentMode,
+              dealerTrack: opts?.dealerTrack,
+            },
+            '',
+            targetPath
+          );
+        }
+        window.scrollTo({ top: 0, left: 0, behavior: 'smooth' });
+      }
+    },
+    []
+  );
 
   const handleRouteForIntent = (intent: UserIntent) => {
     const route = resolveIntentRoute(intent);
@@ -550,8 +600,7 @@ export default function App() {
         onViewOnMap={(item) => {
           setMapFocusId(item.id);
           setMapInitialTab('available');
-          setEquipmentModePreset('rent');
-          setActiveView('equipment');
+          handleNavigate('equipment', { equipmentMode: 'rent' });
         }}
       />
 
@@ -563,8 +612,7 @@ export default function App() {
         onClose={() => setBookingEquipment(null)}
         onViewRequests={() => {
           setMapInitialTab('requests');
-          setEquipmentModePreset('rent');
-          setActiveView('equipment');
+          handleNavigate('equipment', { equipmentMode: 'rent' });
         }}
         onSubmitBooking={handleCreateBooking}
       />

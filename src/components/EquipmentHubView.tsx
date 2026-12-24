@@ -78,11 +78,11 @@ export const EquipmentHubView: React.FC<EquipmentHubViewProps> = ({
             </p>
           </div>
 
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 shrink-0">
+          <div className="flex flex-col sm:flex-row sm:flex-nowrap items-stretch sm:items-center gap-2.5 w-full xl:w-auto">
             <div
               role="tablist"
               aria-label="Equipment mode"
-              className="inline-flex bg-[#F2F0E8] p-1 rounded-[10px] border border-[#E5E3DC]"
+              className="grid grid-cols-2 sm:inline-flex bg-[#F2F0E8] p-1 rounded-[10px] border border-[#E5E3DC] w-full sm:w-auto"
             >
               <button
                 type="button"
@@ -90,14 +90,14 @@ export const EquipmentHubView: React.FC<EquipmentHubViewProps> = ({
                 aria-selected={mode === 'rent'}
                 data-testid="equipment-mode-rent"
                 onClick={() => setMode('rent')}
-                className={`px-3.5 py-2 rounded-lg text-[12.5px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                className={`min-h-[44px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 rounded-lg text-[12px] sm:text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer text-center ${
                   mode === 'rent'
                     ? 'bg-[#143A28] text-white'
                     : 'text-[#2B3A32] hover:text-[#143A28]'
                 }`}
               >
-                <Tractor className="w-4 h-4" />
-                Rent Nearby Equipment ({rentalCount})
+                <Tractor className="w-4 h-4 shrink-0" />
+                <span>Rent Equipment ({rentalCount})</span>
               </button>
               <button
                 type="button"
@@ -105,21 +105,21 @@ export const EquipmentHubView: React.FC<EquipmentHubViewProps> = ({
                 aria-selected={mode === 'buy'}
                 data-testid="equipment-mode-buy"
                 onClick={() => setMode('buy')}
-                className={`px-3.5 py-2 rounded-lg text-[12.5px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                className={`min-h-[44px] sm:min-h-0 px-2.5 sm:px-3.5 py-2 rounded-lg text-[12px] sm:text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer text-center ${
                   mode === 'buy'
                     ? 'bg-[#143A28] text-white'
                     : 'text-[#2B3A32] hover:text-[#143A28]'
                 }`}
               >
-                <Store className="w-4 h-4" />
-                Buy New / Used Equipment ({equipment.filter((e) => e.mode === 'buy').length})
+                <Store className="w-4 h-4 shrink-0" />
+                <span>Buy Equipment ({equipment.filter((e) => e.mode === 'buy').length})</span>
               </button>
             </div>
 
             <button
               type="button"
               onClick={onNavigateListEquipment}
-              className="px-3.5 py-2.5 rounded-lg border border-[#143A28] text-[#143A28] hover:bg-[#143A28] hover:text-white text-[12.5px] font-semibold whitespace-nowrap cursor-pointer shrink-0"
+              className="min-h-[44px] sm:min-h-0 px-3.5 py-2.5 rounded-lg border border-[#143A28] text-[#143A28] hover:bg-[#143A28] hover:text-white text-[12.5px] font-semibold whitespace-nowrap cursor-pointer shrink-0 text-center"
             >
               List Your Tractor
             </button>

@@ -193,7 +193,7 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
           {/* LEFT COLUMN (60% -> 7 cols): Interactive Nearby Machinery Map */}
           <section
             aria-label="Interactive nearby machinery map"
-            className="lg:col-span-7 bg-white border border-[#E5E3DC] rounded-[12px] overflow-hidden"
+            className="lg:col-span-7 min-w-0 bg-white border border-[#E5E3DC] rounded-[12px] overflow-hidden"
           >
             {/* Map Controls Header */}
             <div className="p-4 border-b border-[#E5E3DC] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -237,7 +237,7 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
 
             {/* Clean Light-Toned Stylized Mandal Topographic Map Canvas */}
             <div
-              className="relative h-[460px] sm:h-[520px] bg-[#F3F1E8] overflow-hidden select-none"
+              className="relative h-[350px] md:h-[480px] lg:h-[520px] bg-[#F3F1E8] overflow-hidden select-none touch-pan-y"
               data-testid="interactive-mandal-map"
             >
               {/* Vector Landscape Layer: Farmland Parcels, Irrigation Canals, Village Roads */}
@@ -368,11 +368,11 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
               {/* Floating Selected Pin Popup Card */}
               {activeSelected && (
                 <div
-                  className="absolute left-4 right-4 sm:right-auto sm:w-[340px] bottom-4 z-30 bg-white border border-[#143A28]/25 rounded-[12px] p-3.5 shadow-sm"
+                  className="absolute left-3 right-3 sm:left-4 sm:right-auto sm:w-[340px] bottom-3 sm:bottom-4 z-30 bg-white border border-[#143A28]/25 rounded-[12px] p-2.5 sm:p-3.5 shadow-sm"
                   data-testid="map-popup-card"
                 >
-                  <div className="flex gap-3">
-                    <div className="w-20 h-20 rounded-lg overflow-hidden border border-[#E5E3DC] shrink-0 bg-[#EFECE3]">
+                  <div className="flex gap-2.5 sm:gap-3">
+                    <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-lg overflow-hidden border border-[#E5E3DC] shrink-0 bg-[#EFECE3]">
                       <ResilientImage
                         src={activeSelected.images[0]}
                         alt={activeSelected.title}
@@ -450,7 +450,7 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
           {/* RIGHT COLUMN (40% -> 5 cols): Available Tractors & Active Requests Feed */}
           <section
             aria-label="Available tractors and rental requests"
-            className="lg:col-span-5 bg-white border border-[#E5E3DC] rounded-[12px] overflow-hidden flex flex-col"
+            className="lg:col-span-5 min-w-0 bg-white border border-[#E5E3DC] rounded-[12px] overflow-hidden flex flex-col"
           >
             {/* Segmented Tab Header */}
             <div className="p-3 border-b border-[#E5E3DC] bg-[#FAF9F5] flex items-center gap-1">
@@ -533,7 +533,7 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
                               {item.ownerVerified && <VerifiedBadge label="Verified Owner" />}
                             </div>
 
-                            <div className="mt-3 flex items-center justify-between gap-2">
+                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                               <div className="font-mono tabular-nums">
                                 <span className="text-[14.5px] font-bold text-[#143A28]">
                                   {formatINR(item.dailyRate ?? 0)}
