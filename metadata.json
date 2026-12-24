@@ -1,0 +1,6 @@
+{
+  "name": "Agro Connect",
+  "description": "Local farm equipment rental and sales network connecting farmers, verified tractor owners, and agricultural machinery dealers.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
