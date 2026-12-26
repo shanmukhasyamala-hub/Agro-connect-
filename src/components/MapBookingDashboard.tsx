@@ -9,6 +9,7 @@ import {
   Tractor,
   Navigation,
   Filter,
+  Plus,
 } from 'lucide-react';
 import type {
   BookingRecord,
@@ -18,6 +19,8 @@ import type {
 } from '../types/agro';
 import { filterMachinery, formatINR } from '../utils/agroLogic';
 import { ResilientImage, VerifiedBadge } from './AgroLogo';
+import type { AdminEditTarget } from './AdminEditModal';
+import { InlineCardAdminButtons } from './InlineAdminControls';
 
 interface MapBookingDashboardProps {
   equipment: EquipmentItem[];
@@ -29,6 +32,9 @@ interface MapBookingDashboardProps {
   onRequestRental: (item: EquipmentItem) => void;
   onInspectEquipment: (item: EquipmentItem) => void;
   onUpdateBookingStatus: (bookingId: string, status: BookingStatus) => Promise<void>;
+  canEditInline?: boolean;
+  onInlineEdit?: (target: AdminEditTarget) => void;
+  onInlineDeleteEquipment?: (id: string) => Promise<void>;
 }
 
 const MAP_FILTERS = ['All Tractors', 'Harvesters', 'Tillers', 'Rotavators', 'All Equipment'];
@@ -117,6 +123,9 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
   onRequestRental,
   onInspectEquipment,
   onUpdateBookingStatus,
+  canEditInline = false,
+  onInlineEdit,
+  onInlineDeleteEquipment,
 }) => {
   const [mapFilter, setMapFilter] = useState<string>('All Equipment');
   const [radiusKm, setRadiusKm] = useState<number>(25);
@@ -367,6 +376,15 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
                   className="absolute left-3 right-3 sm:left-4 sm:right-auto sm:w-[340px] bottom-3 sm:bottom-4 z-30 bg-white border border-[#143A28]/25 rounded-[12px] p-2.5 sm:p-3.5 shadow-sm"
                   data-testid="map-popup-card"
                 >
+                  {canEditInline && onInlineEdit && onInlineDeleteEquipment && (
+                    <InlineCardAdminButtons
+                      itemLabel={activeSelected.title}
+                      testIdPrefix={`map-popup-${activeSelected.id}`}
+                      onEdit={() => onInlineEdit({ kind: 'equipment', item: activeSelected })}
+                      onDelete={() => onInlineDeleteEquipment(activeSelected.id)}
+                      compact
+                    />
+                  )}
                   <div className="flex gap-2.5 sm:gap-3">
                     <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-lg overflow-hidden border border-[#E5E3DC] shrink-0 bg-[#EFECE3]">
                       <ResilientImage
@@ -381,7 +399,9 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
                           <Navigation className="w-3 h-3" aria-hidden="true" />
                           {activeSelected.distanceKm.toFixed(1)} km away
                         </span>
-                        {activeSelected.ownerVerified && <VerifiedBadge label="Verified" />}
+                        {!canEditInline && activeSelected.ownerVerified && (
+                          <VerifiedBadge label="Verified" />
+                        )}
                       </div>
                       <h3 className="text-[14.5px] font-bold text-[#143A28] mt-0.5 truncate">
                         {activeSelected.title}
@@ -487,23 +507,25 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
                     return (
                       <div
                         key={item.id}
-                        className={`p-4 transition-colors ${
+                        className={`relative p-4 transition-colors ${
                           isSelected ? 'bg-[#FAF9F5]' : 'bg-white hover:bg-[#FAF9F5]/60'
                         }`}
                       >
                         <div className="flex gap-3.5">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedId(item.id)}
-                            className="w-24 h-20 rounded-lg overflow-hidden border border-[#E5E3DC] shrink-0 bg-[#EFECE3] cursor-pointer"
-                            aria-label={`Highlight ${item.title} on map`}
-                          >
-                            <ResilientImage
-                              src={item.images[0]}
-                              alt={item.title}
-                              className="w-full h-full object-cover"
-                            />
-                          </button>
+                          <div className="relative w-24 h-20 rounded-lg overflow-hidden border border-[#E5E3DC] shrink-0 bg-[#EFECE3]">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedId(item.id)}
+                              className="w-full h-full cursor-pointer block"
+                              aria-label={`Highlight ${item.title} on map`}
+                            >
+                              <ResilientImage
+                                src={item.images[0]}
+                                alt={item.title}
+                                className="w-full h-full object-cover"
+                              />
+                            </button>
+                          </div>
 
                           <div className="min-w-0 flex-1">
                             <div className="flex items-start justify-between gap-2">
@@ -538,13 +560,25 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
                                   /day · {formatINR(item.hourlyRate ?? 0)}/hr
                                 </span>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => onRequestRental(item)}
-                                className="px-3 py-1.5 rounded-lg bg-[#143A28] hover:bg-[#2D5A43] text-white text-[12.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-                              >
-                                Request Rental
-                              </button>
+                              <div className="flex items-center gap-1.5">
+                                {canEditInline && onInlineEdit && onInlineDeleteEquipment && (
+                                  <InlineCardAdminButtons
+                                    itemLabel={item.title}
+                                    testIdPrefix={`rent-eq-${item.id}`}
+                                    onEdit={() => onInlineEdit({ kind: 'equipment', item })}
+                                    onDelete={() => onInlineDeleteEquipment(item.id)}
+                                    compact
+                                    inline
+                                  />
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() => onRequestRental(item)}
+                                  className="px-3 py-1.5 rounded-lg bg-[#143A28] hover:bg-[#2D5A43] text-white text-[12.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+                                >
+                                  Request Rental
+                                </button>
+                              </div>
                             </div>
                           </div>
                         </div>
@@ -640,6 +674,22 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
                 ))
               )}
             </div>
+
+            {rightTab === 'available' && canEditInline && onInlineEdit && (
+              <div className="p-3 bg-[#FAF9F5] border-t border-[#E5E3DC]">
+                <button
+                  type="button"
+                  data-testid="inline-add-rent-tractor"
+                  onClick={() =>
+                    onInlineEdit({ kind: 'equipment', item: null, defaultMode: 'rent' })
+                  }
+                  className="w-full py-2.5 px-3 rounded-lg border-2 border-dashed border-[#2D5A43]/45 hover:border-[#143A28] bg-white text-[#143A28] text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Plus className="w-4 h-4 text-[#D99B26]" aria-hidden="true" />
+                  Add New Rental Tractor
+                </button>
+              </div>
+            )}
           </section>
         </div>
       </div>

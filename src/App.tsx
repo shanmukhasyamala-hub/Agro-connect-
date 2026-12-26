@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
+import { CheckCircle2, X } from 'lucide-react';
 import { AgroLogo } from './components/AgroLogo';
 import { Navbar } from './components/Navbar';
 import { HomeView } from './components/HomeView';
@@ -11,38 +12,60 @@ import { ContactUsView } from './components/ContactUsView';
 import { OnboardingView } from './components/OnboardingView';
 import { AdminPanelView } from './components/AdminPanelView';
 import { EquipmentDetailModal } from './components/EquipmentDetailModal';
-import { BookingModal, type CreateBookingPayload } from './components/BookingModal';
+import { BookingModal } from './components/BookingModal';
 import { CartDrawer } from './components/CartDrawer';
 import { AuthModal } from './components/AuthModal';
+import { AdminEditModal, type AdminEditTarget } from './components/AdminEditModal';
+import { AdminEditBar } from './components/InlineAdminControls';
 import { useAuth } from './context/AuthContext';
-import { createInitialPlatformState } from './data/seedData';
+import { useAppData } from './context/AppDataContext';
 import { resolveIntentRoute } from './utils/agroLogic';
+import { isAuthorizedAdminEmail } from './utils/firebaseHelpers';
+import { canShowInlineAdminControls } from './utils/adminEditLogic';
 import { getPathForView, parseRoutePathname } from './utils/routing';
 import type {
-  AgriOrderRecord,
   AgriProduct,
   AppView,
-  BookingStatus,
   CartItem,
-  ContactInquiryRecord,
   EquipmentItem,
-  OwnerOnboardingSubmission,
-  PlatformState,
-  ServiceRequestRecord,
   UserIntent,
   UserProfile,
-  WholesaleQuoteRecord,
 } from './types/agro';
 
 export default function App() {
   const {
+    firebaseUser,
     profile: signedInUser,
     authLoading,
+    isAdmin,
     pendingIntent,
     signOutUser,
   } = useAuth();
 
-  const [state, setState] = useState<PlatformState>(() => createInitialPlatformState());
+  const {
+    state,
+    toast,
+    dismissToast,
+    createBooking,
+    updateBooking,
+    submitOnboarding,
+    registerUser,
+    placeOrder,
+    bookService,
+    submitWholesaleQuote,
+    submitContact,
+    createProduct,
+    updateProduct,
+    deleteProduct,
+    createEquipment,
+    updateEquipment,
+    deleteEquipment,
+    createSeller,
+    updateSeller,
+    deleteSeller,
+    updateSiteContent,
+  } = useAppData();
+
   const [activeView, setActiveView] = useState<AppView>(() =>
     typeof window !== 'undefined' ? parseRoutePathname(window.location.pathname).view : 'home'
   );
@@ -63,11 +86,28 @@ export default function App() {
   const [mapFocusId, setMapFocusId] = useState<string | null>(null);
   const [mapInitialTab, setMapInitialTab] = useState<'available' | 'requests'>('available');
 
+  // Strict Live Inline Admin Edit Mode State (ONLY active for verified saivardhan0016@gmail.com)
+  const isAuthorizedAdmin = isAdmin && isAuthorizedAdminEmail(firebaseUser?.email);
+  const [adminEditMode, setAdminEditMode] = useState<boolean>(true);
+  const [inlineEditTarget, setInlineEditTarget] = useState<AdminEditTarget | null>(null);
+
+  useEffect(() => {
+    if (isAuthorizedAdmin) {
+      setAdminEditMode(true);
+    } else {
+      setInlineEditTarget(null);
+    }
+  }, [isAuthorizedAdmin]);
+
+  const canEditInline = canShowInlineAdminControls(firebaseUser?.email, adminEditMode);
+  const pendingAdminApprovalsCount =
+    state.ownerSubmissions.filter((s) => s.status === 'pending').length +
+    state.sellers.filter((s) => s.status === 'pending').length;
+
   // Sync browser History API (popstate) so hardware/browser Back returns to prior in-app view
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
-    // Normalize unmatched URLs (catch-all fallback) to Home without adding extra history entry
     const initial = parseRoutePathname(window.location.pathname);
     if (!initial.matched) {
       window.history.replaceState({ view: 'home' }, '', '/');
@@ -91,25 +131,6 @@ export default function App() {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
-
-  // Hydrate live marketplace catalog/orders state from Express backend
-  const fetchState = useCallback(async () => {
-    try {
-      const res = await fetch('/api/state');
-      if (res.ok) {
-        const data = (await res.json()) as PlatformState;
-        if (data && Array.isArray(data.equipment)) {
-          setState(data);
-        }
-      }
-    } catch {
-      // Keep local seed state if backend is restarting
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchState();
-  }, [fetchState]);
 
   // Fallback user profile for guest rental browsing/booking modals
   const activeBookingUser: UserProfile = signedInUser || state.users[0];
@@ -156,10 +177,14 @@ export default function App() {
   // Cart Handlers
   const handleAddToCart = (product: AgriProduct) => {
     setCartItems((prev) => {
-      const existing = prev.find((e) => e.product.id === product.id);
+      const existing = prev.find(
+        (e) => e.product.id === product.id && e.product.sellerId === product.sellerId
+      );
       if (existing) {
         return prev.map((e) =>
-          e.product.id === product.id ? { ...e, quantity: e.quantity + 1 } : e
+          e.product.id === product.id && e.product.sellerId === product.sellerId
+            ? { ...e, quantity: e.quantity + 1 }
+            : e
         );
       }
       return [...prev, { product, quantity: 1 }];
@@ -180,252 +205,8 @@ export default function App() {
     setCartItems((prev) => prev.filter((e) => e.product.id !== productId));
   };
 
-  // Backend API Handlers
-  const handlePlaceOrder = async (payload: {
-    customerName: string;
-    phone: string;
-    village: string;
-    mandal: string;
-    paymentMethod: 'cod' | 'upi' | 'card';
-    items: { productId: string; name: string; packSize: string; quantity: number; unitPrice: number }[];
-    total: number;
-  }): Promise<AgriOrderRecord> => {
-    const res = await fetch('/api/orders', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error('Order failed');
-    const data = (await res.json()) as { order: AgriOrderRecord; state: PlatformState };
-    if (data.state) setState(data.state);
-    return data.order;
-  };
-
-  const handleBookService = async (payload: {
-    serviceId: string;
-    serviceTitle: string;
-    farmerName: string;
-    phone: string;
-    village: string;
-    mandal: string;
-    acreage: number;
-    preferredDate: string;
-    notes: string;
-  }): Promise<ServiceRequestRecord> => {
-    const res = await fetch('/api/service-requests', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error('Service booking failed');
-    const data = (await res.json()) as {
-      serviceRequest: ServiceRequestRecord;
-      state: PlatformState;
-    };
-    if (data.state) setState(data.state);
-    return data.serviceRequest;
-  };
-
-  const handleSubmitWholesaleQuote = async (payload: {
-    organizationName: string;
-    orgType: WholesaleQuoteRecord['orgType'];
-    contactName: string;
-    phone: string;
-    gstNumber: string;
-    mandal: string;
-    categoryInterest: string;
-    estimatedOrderValue: string;
-    notes: string;
-  }): Promise<WholesaleQuoteRecord> => {
-    const res = await fetch('/api/wholesale-quotes', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error('Quote submission failed');
-    const data = (await res.json()) as { quote: WholesaleQuoteRecord; state: PlatformState };
-    if (data.state) setState(data.state);
-    return data.quote;
-  };
-
-  const handleSubmitContact = async (payload: {
-    name: string;
-    phone: string;
-    email: string;
-    mandal: string;
-    topic: string;
-    message: string;
-  }): Promise<ContactInquiryRecord> => {
-    const res = await fetch('/api/contact', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error('Contact submission failed');
-    const data = (await res.json()) as { inquiry: ContactInquiryRecord; state: PlatformState };
-    if (data.state) setState(data.state);
-    return data.inquiry;
-  };
-
   const handleAuthSuccess = (_user: UserProfile, intent: UserIntent) => {
     handleRouteForIntent(intent);
-  };
-
-  const handleCreateBooking = async (payload: CreateBookingPayload) => {
-    const res = await fetch('/api/bookings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error('Failed to create booking');
-    const data = (await res.json()) as { state: PlatformState };
-    if (data.state) setState(data.state);
-  };
-
-  const handleUpdateBooking = async (
-    bookingId: string,
-    patch: { status?: BookingStatus; ownerConfirmedRate?: number }
-  ) => {
-    const res = await fetch(`/api/bookings/${encodeURIComponent(bookingId)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { state: PlatformState };
-      if (data.state) setState(data.state);
-    }
-  };
-
-  const handleSubmitOnboarding = async (
-    payload: Omit<OwnerOnboardingSubmission, 'id' | 'submittedAt' | 'status'>
-  ): Promise<OwnerOnboardingSubmission> => {
-    const res = await fetch('/api/onboarding', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error('Onboarding submission failed');
-    const data = (await res.json()) as {
-      submission: OwnerOnboardingSubmission;
-      state: PlatformState;
-    };
-    if (data.state) setState(data.state);
-    return data.submission;
-  };
-
-  const handleApproveSubmission = async (
-    submissionId: string,
-    decision: 'verified' | 'changes_requested' | 'rejected',
-    adminNote?: string
-  ) => {
-    const res = await fetch(`/api/admin/approvals/${encodeURIComponent(submissionId)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ decision, adminNote }),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { state: PlatformState };
-      if (data.state) setState(data.state);
-    }
-  };
-
-  const handleCreateEquipment = async (payload: Partial<EquipmentItem>) => {
-    const res = await fetch('/api/equipment', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { state: PlatformState };
-      if (data.state) setState(data.state);
-    }
-  };
-
-  const handlePatchEquipment = async (
-    equipmentId: string,
-    patch: Partial<EquipmentItem>
-  ) => {
-    const res = await fetch(`/api/equipment/${encodeURIComponent(equipmentId)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { state: PlatformState };
-      if (data.state) setState(data.state);
-    }
-  };
-
-  const handleDeleteEquipment = async (equipmentId: string) => {
-    const res = await fetch(`/api/equipment/${encodeURIComponent(equipmentId)}`, {
-      method: 'DELETE',
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { state: PlatformState };
-      if (data.state) setState(data.state);
-    }
-  };
-
-  const handleCreateProduct = async (payload: Partial<AgriProduct>) => {
-    const res = await fetch('/api/products', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { state: PlatformState };
-      if (data.state) setState(data.state);
-    }
-  };
-
-  const handlePatchProduct = async (
-    productId: string,
-    patch: Partial<AgriProduct>
-  ) => {
-    const res = await fetch(`/api/products/${encodeURIComponent(productId)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(patch),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { state: PlatformState };
-      if (data.state) setState(data.state);
-    }
-  };
-
-  const handleDeleteProduct = async (productId: string) => {
-    const res = await fetch(`/api/products/${encodeURIComponent(productId)}`, {
-      method: 'DELETE',
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { state: PlatformState };
-      if (data.state) setState(data.state);
-    }
-  };
-
-  const handleRegisterUser = async (payload: Partial<UserProfile>): Promise<UserProfile> => {
-    const res = await fetch('/api/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-    if (!res.ok) throw new Error('Registration failed');
-    const data = (await res.json()) as { user: UserProfile; state: PlatformState };
-    if (data.state) setState(data.state);
-    return data.user;
-  };
-
-  const handleAddCropCategory = async (crop: string) => {
-    const res = await fetch('/api/admin/crops', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ crop }),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { state: PlatformState };
-      if (data.state) setState(data.state);
-    }
   };
 
   const handleBulkInquiry = (product: AgriProduct) => {
@@ -449,18 +230,26 @@ export default function App() {
         onSignOut={() => {
           void signOutUser();
         }}
+        isAuthorizedAdmin={isAuthorizedAdmin}
       />
 
-      <main className="flex-1">
+      <main className={`flex-1 ${isAuthorizedAdmin ? 'pb-20' : ''}`}>
         {activeView === 'home' && (
           <HomeView
             equipment={state.equipment}
+            agriProducts={state.agriProducts}
+            sellers={state.sellers}
+            siteContent={state.siteContent}
             selectedMandal={selectedMandal}
             onSelectMandal={setSelectedMandal}
             onSelectEquipment={(item) => setInspectedEquipment(item)}
             onBookEquipment={(item) => setBookingEquipment(item)}
             onAddToCart={handleAddToCart}
             onNavigate={handleNavigate}
+            canEditInline={canEditInline}
+            onInlineEdit={setInlineEditTarget}
+            onInlineDeleteProduct={deleteProduct}
+            onInlineDeleteEquipment={deleteEquipment}
           />
         )}
 
@@ -471,10 +260,16 @@ export default function App() {
           <AgriInputCatalogView
             vertical={activeView}
             products={state.agriProducts}
+            sellers={state.sellers}
+            siteContent={state.siteContent}
+            selectedMandal={selectedMandal}
             initialSearch={catalogSearchPreset}
             onAddToCart={handleAddToCart}
             onBulkInquiry={handleBulkInquiry}
             onNavigate={handleNavigate}
+            canEditInline={canEditInline}
+            onInlineEdit={setInlineEditTarget}
+            onInlineDeleteProduct={deleteProduct}
           />
         )}
 
@@ -484,16 +279,20 @@ export default function App() {
             equipment={state.equipment}
             bookings={state.bookings}
             currentUser={activeBookingUser}
+            siteContent={state.siteContent}
             selectedMandal={selectedMandal}
             initialMode={equipmentModePreset}
             initialSelectedId={mapFocusId}
             initialTab={mapInitialTab}
             onRequestRental={(item) => setBookingEquipment(item)}
             onInspectEquipment={(item) => setInspectedEquipment(item)}
-            onUpdateBookingStatus={(id, status) => handleUpdateBooking(id, { status })}
+            onUpdateBookingStatus={(id, status) => updateBooking(id, { status })}
             onNavigateListEquipment={() =>
               handleNavigate('become-dealer', { dealerTrack: 'owner' })
             }
+            canEditInline={canEditInline}
+            onInlineEdit={setInlineEditTarget}
+            onInlineDeleteEquipment={deleteEquipment}
           />
         )}
 
@@ -502,7 +301,7 @@ export default function App() {
             serviceRequests={state.serviceRequests}
             currentUser={signedInUser}
             selectedMandal={selectedMandal}
-            onBookService={handleBookService}
+            onBookService={bookService}
           />
         )}
 
@@ -512,7 +311,7 @@ export default function App() {
             currentUser={signedInUser}
             selectedMandal={selectedMandal}
             prefilledInterest={wholesaleInterestPreset}
-            onSubmitQuote={handleSubmitWholesaleQuote}
+            onSubmitQuote={submitWholesaleQuote}
           />
         )}
 
@@ -520,8 +319,8 @@ export default function App() {
           <OnboardingView
             key={`onboard-${dealerTrackPreset}`}
             initialTrack={dealerTrackPreset}
-            onSubmitOwnerOnboarding={handleSubmitOnboarding}
-            onRegisterUser={handleRegisterUser}
+            onSubmitOwnerOnboarding={submitOnboarding}
+            onRegisterUser={registerUser}
             onNavigate={handleNavigate}
           />
         )}
@@ -532,32 +331,22 @@ export default function App() {
           <ContactUsView
             currentUser={signedInUser}
             selectedMandal={selectedMandal}
-            onSubmitInquiry={handleSubmitContact}
+            onSubmitInquiry={submitContact}
           />
         )}
 
         {activeView === 'admin' && (
           <AdminPanelView
-            submissions={state.ownerSubmissions}
-            bookings={state.bookings}
-            equipment={state.equipment}
-            agriProducts={state.agriProducts}
-            cropCategories={state.cropCategories}
-            onApproveSubmission={handleApproveSubmission}
-            onUpdateBooking={handleUpdateBooking}
-            onCreateEquipment={handleCreateEquipment}
-            onPatchEquipment={handlePatchEquipment}
-            onDeleteEquipment={handleDeleteEquipment}
-            onCreateProduct={handleCreateProduct}
-            onPatchProduct={handlePatchProduct}
-            onDeleteProduct={handleDeleteProduct}
-            onAddCropCategory={handleAddCropCategory}
             onReturnHome={() => handleNavigate('home')}
+            onAdminSignedIn={() => {
+              setAdminEditMode(true);
+              handleNavigate('home');
+            }}
           />
         )}
       </main>
 
-      {/* Structured Enterprise Footer Covering All 11 Pages + Admin */}
+      {/* Structured Enterprise Footer Covering All Pages + Admin Portal */}
       <footer className="bg-white border-t border-[#E5E3DC]">
         <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-10 grid grid-cols-1 md:grid-cols-12 gap-8">
           <div className="md:col-span-4 space-y-3">
@@ -639,7 +428,7 @@ export default function App() {
                 onClick={() => handleNavigate('admin')}
                 className="text-[12px] font-semibold text-[#2D5A43] hover:text-[#143A28] underline underline-offset-2 cursor-pointer transition-colors"
               >
-                Admin Login
+                Admin Portal
               </button>
             </div>
           </div>
@@ -671,7 +460,9 @@ export default function App() {
           setMapInitialTab('requests');
           handleNavigate('equipment', { equipmentMode: 'rent' });
         }}
-        onSubmitBooking={handleCreateBooking}
+        onSubmitBooking={async (payload) => {
+          await createBooking(payload);
+        }}
       />
 
       {/* Agri-Input Shopping Cart Slide-Over Drawer */}
@@ -684,7 +475,7 @@ export default function App() {
         onUpdateQty={handleUpdateCartQty}
         onRemoveItem={handleRemoveCartItem}
         onClearCart={() => setCartItems([])}
-        onPlaceOrder={handlePlaceOrder}
+        onPlaceOrder={placeOrder}
       />
 
       {/* 2-Step Pre-Sign-In Intent Selector & Firebase Multi-Method Auth Modal */}
@@ -693,6 +484,79 @@ export default function App() {
         onClose={() => setAuthModalOpen(false)}
         onAuthenticated={handleAuthSuccess}
       />
+
+      {/* Live Inline Storefront Editor Modal (Strictly Authenticated Admin Only) */}
+      {isAuthorizedAdmin && (
+        <AdminEditModal
+          target={inlineEditTarget}
+          sellers={state.sellers}
+          siteContent={state.siteContent}
+          onClose={() => setInlineEditTarget(null)}
+          onSaveProduct={async (existing, data) => {
+            if (existing) {
+              await updateProduct(existing.id, data);
+            } else {
+              await createProduct(data);
+            }
+          }}
+          onDeleteProduct={deleteProduct}
+          onSaveEquipment={async (existing, data) => {
+            if (existing) {
+              await updateEquipment(existing.id, data);
+            } else {
+              await createEquipment(data);
+            }
+          }}
+          onDeleteEquipment={deleteEquipment}
+          onSaveSeller={async (existing, data) => {
+            if (existing) {
+              await updateSeller(existing.id, data);
+            } else {
+              await createSeller(data);
+            }
+          }}
+          onDeleteSeller={deleteSeller}
+          onSaveSiteContent={updateSiteContent}
+        />
+      )}
+
+      {/* Floating Admin Edit Mode Toggle Bar (Strictly Authenticated Admin Only) */}
+      {isAuthorizedAdmin && (
+        <AdminEditBar
+          editMode={adminEditMode}
+          onToggleEditMode={() => setAdminEditMode((prev) => !prev)}
+          isOnAdminDashboard={activeView === 'admin'}
+          pendingCount={pendingAdminApprovalsCount}
+          onOpenApprovals={() => handleNavigate('admin')}
+          onReturnStorefront={() => handleNavigate('home')}
+          onSignOut={() => {
+            void signOutUser().then(() => handleNavigate('home'));
+          }}
+        />
+      )}
+
+      {/* Global Crisp Live-Update Toast Notification */}
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="global-toast"
+          className={`fixed right-5 z-[80] bg-[#143A28] text-white border border-[#2D5A43] rounded-[10px] px-4 py-3 flex items-center gap-2.5 max-w-sm shadow-sm ${
+            isAuthorizedAdmin ? 'bottom-20' : 'bottom-5'
+          }`}
+        >
+          <CheckCircle2 className="w-4 h-4 text-[#D99B26] shrink-0" aria-hidden="true" />
+          <span className="text-[13px] font-medium">{toast.message}</span>
+          <button
+            type="button"
+            onClick={dismissToast}
+            aria-label="Dismiss notification"
+            className="ml-1 text-[#B7C9BE] hover:text-white cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

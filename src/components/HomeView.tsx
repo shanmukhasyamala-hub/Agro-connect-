@@ -9,8 +9,14 @@ import {
   Star,
   Tractor,
 } from 'lucide-react';
-import type { AgriProduct, AppView, EquipmentItem } from '../types/agro';
-import { HERO_IMAGE, MANDALS } from '../data/seedData';
+import type {
+  AgriProduct,
+  AppView,
+  EquipmentItem,
+  SellerPartner,
+  SiteContent,
+} from '../types/agro';
+import { DEFAULT_SITE_CONTENT, HERO_IMAGE, MANDALS } from '../data/seedData';
 import {
   AGRI_PRODUCTS,
   IMG_FERTILIZER,
@@ -20,17 +26,31 @@ import {
   IMG_SERVICES,
   SEASONAL_RECOMMENDATIONS,
 } from '../data/agriCatalogData';
+import { INITIAL_SELLERS } from '../data/sellersData';
 import { filterMachinery, formatINR } from '../utils/agroLogic';
 import { ResilientImage, VerifiedBadge } from './AgroLogo';
+import type { AdminEditTarget } from './AdminEditModal';
+import {
+  InlineAddGridCard,
+  InlineCardAdminButtons,
+  InlineSectionEditButton,
+} from './InlineAdminControls';
 
 interface HomeViewProps {
   equipment: EquipmentItem[];
+  agriProducts?: AgriProduct[];
+  sellers?: SellerPartner[];
+  siteContent?: SiteContent;
   selectedMandal: string;
   onSelectMandal: (mandal: string) => void;
   onSelectEquipment: (item: EquipmentItem) => void;
   onBookEquipment: (item: EquipmentItem) => void;
   onAddToCart: (product: AgriProduct) => void;
   onNavigate: (view: AppView, opts?: { search?: string; equipmentMode?: 'rent' | 'buy' }) => void;
+  canEditInline?: boolean;
+  onInlineEdit?: (target: AdminEditTarget) => void;
+  onInlineDeleteProduct?: (id: string) => Promise<void>;
+  onInlineDeleteEquipment?: (id: string) => Promise<void>;
 }
 
 const CORE_VERTICALS: {
@@ -86,15 +106,55 @@ const CORE_VERTICALS: {
 
 export const HomeView: React.FC<HomeViewProps> = ({
   equipment,
+  agriProducts = AGRI_PRODUCTS,
+  sellers = INITIAL_SELLERS,
+  siteContent = DEFAULT_SITE_CONTENT,
   selectedMandal,
   onSelectMandal,
   onSelectEquipment,
   onBookEquipment,
   onAddToCart,
   onNavigate,
+  canEditInline = false,
+  onInlineEdit,
+  onInlineDeleteProduct,
+  onInlineDeleteEquipment,
 }) => {
   const [globalQuery, setGlobalQuery] = useState('');
   const [equipmentFilter, setEquipmentFilter] = useState<string>('All');
+  const hero = siteContent.homeHero;
+  const banner = siteContent.homeBanner;
+
+  const verticalCards = useMemo(() => {
+    const countByVert = (v: AgriProduct['vertical']) =>
+      agriProducts.filter((p) => p.vertical === v).length;
+    const sellersByVert = (v: AgriProduct['vertical']) =>
+      sellers.filter((s) => s.status === 'approved' && s.verified && s.verticals.includes(v))
+        .length;
+
+    return CORE_VERTICALS.map((card) => {
+      if (
+        card.view === 'seeds' ||
+        card.view === 'fertilizers' ||
+        card.view === 'crop-protection' ||
+        card.view === 'organic'
+      ) {
+        const itemsCount = countByVert(card.view);
+        const sCount = sellersByVert(card.view);
+        return {
+          ...card,
+          meta: `${itemsCount} items · ${sCount} verified sellers`,
+        };
+      }
+      if (card.view === 'equipment') {
+        return {
+          ...card,
+          meta: `${equipment.length} verified listings`,
+        };
+      }
+      return card;
+    });
+  }, [agriProducts, sellers, equipment.length]);
 
   const nearbyRentals = useMemo(() => {
     const filtered = filterMachinery(equipment, {
@@ -110,19 +170,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
     }).slice(0, 4);
   }, [equipment, equipmentFilter, selectedMandal]);
 
-  const featuredProducts = useMemo(() => AGRI_PRODUCTS.slice(0, 4), []);
+  const featuredProducts = useMemo(() => agriProducts.slice(0, 4), [agriProducts]);
 
   const searchMatches = useMemo(() => {
     const q = globalQuery.trim().toLowerCase();
     if (!q) return null;
-    const matchedProducts = AGRI_PRODUCTS.filter((p) =>
-      `${p.name} ${p.brand} ${p.subCategory} ${p.crops.join(' ')} ${p.summary}`
-        .toLowerCase()
-        .includes(q)
-    ).slice(0, 4);
+    const matchedProducts = agriProducts
+      .filter((p) =>
+        `${p.name} ${p.brand} ${p.subCategory} ${p.crops.join(' ')} ${p.summary}`
+          .toLowerCase()
+          .includes(q)
+      )
+      .slice(0, 4);
     const matchedEquipment = filterMachinery(equipment, { query: q }).slice(0, 4);
     return { matchedProducts, matchedEquipment };
-  }, [globalQuery, equipment]);
+  }, [globalQuery, equipment, agriProducts]);
 
   const handleGlobalSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -160,14 +222,23 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
             <div className="lg:col-span-7 space-y-6">
               <div className="space-y-3">
-                <p className="text-[12px] font-semibold uppercase tracking-[0.12em] text-[#2D5A43]">
-                  FARM EQUIPMENT NETWORK • EST. 2026
-                </p>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-[12px] font-semibold uppercase tracking-[0.12em] text-[#2D5A43]">
+                    {hero.eyebrow}
+                  </p>
+                  {canEditInline && onInlineEdit && (
+                    <InlineSectionEditButton
+                      label="Edit Hero & Stats"
+                      testId="inline-edit-section-home-hero"
+                      onClick={() => onInlineEdit({ kind: 'section', section: 'homeHero' })}
+                    />
+                  )}
+                </div>
                 <h1 className="text-[34px] sm:text-[44px] lg:text-[48px] font-bold text-[#143A28] tracking-[-0.028em] leading-[1.09]">
-                  Farm machinery rentals &amp; genuine agri-inputs, built for local mandals.
+                  {hero.headline}
                 </h1>
                 <p className="text-[16px] text-[#45534B] leading-relaxed max-w-xl">
-                  Rent RC-verified tractors from neighboring owners or order batch-certified seeds, fertilizers, crop protection, and organic inputs with transparent pricing.
+                  {hero.subtext}
                 </p>
               </div>
 
@@ -308,12 +379,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
             {/* Right Hero Visual */}
             <div className="lg:col-span-5">
-              <div className="rounded-[12px] overflow-hidden border border-[#E5E3DC] bg-white aspect-[4/3]">
+              <div className="relative rounded-[12px] overflow-hidden border border-[#E5E3DC] bg-white aspect-[4/3]">
                 <ResilientImage
-                  src={HERO_IMAGE}
+                  src={hero.heroImage || HERO_IMAGE}
                   alt="Modern tractor tilling a sunlit farm field"
                   className="w-full h-full object-cover"
                 />
+                {canEditInline && onInlineEdit && (
+                  <div className="absolute top-3 right-3 z-20">
+                    <InlineSectionEditButton
+                      label="Change Hero Photo"
+                      testId="inline-edit-section-hero-photo"
+                      onClick={() => onInlineEdit({ kind: 'section', section: 'homeHero' })}
+                    />
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -323,34 +403,29 @@ export const HomeView: React.FC<HomeViewProps> = ({
       {/* 2. VERIFIED PARTNER TRUST BAR */}
       <section className="bg-white border-b border-[#E5E3DC]">
         <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-5 grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="flex items-start gap-2.5">
-            <ShieldCheck className="w-5 h-5 text-[#D99B26] shrink-0 mt-0.5" />
-            <div>
-              <p className="text-[13.5px] font-bold text-[#143A28]">RC-Verified Owners</p>
-              <p className="text-[12px] text-[#55635B]">Every tractor checked before listing</p>
-            </div>
-          </div>
-          <div className="flex items-start gap-2.5">
-            <CheckCircle2 className="w-5 h-5 text-[#2D5A43] shrink-0 mt-0.5" />
-            <div>
-              <p className="text-[13.5px] font-bold text-[#143A28]">Genuine Agri-Inputs</p>
-              <p className="text-[12px] text-[#55635B]">Batch-certified seeds &amp; fertilizers</p>
-            </div>
-          </div>
-          <div className="flex items-start gap-2.5">
-            <Tractor className="w-5 h-5 text-[#2D5A43] shrink-0 mt-0.5" />
-            <div>
-              <p className="text-[13.5px] font-bold text-[#143A28]">Upfront Fuel &amp; Driver Rates</p>
-              <p className="text-[12px] text-[#55635B]">No hidden field-day surprises</p>
-            </div>
-          </div>
-          <div className="flex items-start gap-2.5">
-            <MapPin className="w-5 h-5 text-[#2D5A43] shrink-0 mt-0.5" />
-            <div>
-              <p className="text-[13.5px] font-bold text-[#143A28]">5–25 km Mandal Dispatch</p>
-              <p className="text-[12px] text-[#55635B]">Siddipet, Gajwel, Narsampet &amp; more</p>
-            </div>
-          </div>
+          {hero.trustStats.slice(0, 4).map((stat, idx) => {
+            const Icon =
+              idx === 0
+                ? ShieldCheck
+                : idx === 1
+                  ? CheckCircle2
+                  : idx === 2
+                    ? Tractor
+                    : MapPin;
+            return (
+              <div key={idx} className="flex items-start gap-2.5">
+                <Icon
+                  className={`w-5 h-5 shrink-0 mt-0.5 ${
+                    idx === 0 ? 'text-[#D99B26]' : 'text-[#2D5A43]'
+                  }`}
+                />
+                <div>
+                  <p className="text-[13.5px] font-bold text-[#143A28]">{stat.title}</p>
+                  <p className="text-[12px] text-[#55635B]">{stat.subtitle}</p>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </section>
 
@@ -368,7 +443,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {CORE_VERTICALS.map((card) => (
+          {verticalCards.map((card) => (
             <button
               key={card.view}
               type="button"
@@ -460,6 +535,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   <span className="absolute top-2.5 left-2.5 bg-white/95 border border-[#E5E3DC] px-2 py-0.5 rounded text-[11px] font-semibold text-[#143A28]">
                     {item.availability}
                   </span>
+                  {canEditInline && onInlineEdit && onInlineDeleteEquipment && (
+                    <InlineCardAdminButtons
+                      itemLabel={item.title}
+                      testIdPrefix={`home-eq-${item.id}`}
+                      onEdit={() => onInlineEdit({ kind: 'equipment', item })}
+                      onDelete={() => onInlineDeleteEquipment(item.id)}
+                      compact
+                    />
+                  )}
                 </div>
 
                 <div className="p-4 space-y-2">
@@ -517,6 +601,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
             </article>
           ))}
+
+          {canEditInline && onInlineEdit && (
+            <InlineAddGridCard
+              title="Add New Equipment"
+              subtitle="Publish a tractor or implement directly onto the live marketplace."
+              testId="inline-add-home-equipment"
+              onClick={() =>
+                onInlineEdit({
+                  kind: 'equipment',
+                  item: null,
+                  defaultMode: equipmentFilter === 'For Sale' ? 'buy' : 'rent',
+                })
+              }
+            />
+          )}
         </div>
       </section>
 
@@ -548,12 +647,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
               className="bg-white border border-[#E5E3DC] rounded-[12px] overflow-hidden flex flex-col justify-between"
             >
               <div>
-                <div className="h-36 bg-[#EFECE3] border-b border-[#EFECE4] overflow-hidden">
+                <div className="relative h-36 bg-[#EFECE3] border-b border-[#EFECE4] overflow-hidden">
                   <ResilientImage
                     src={prod.image}
                     alt={prod.name}
                     className="w-full h-full object-cover"
                   />
+                  {canEditInline && onInlineEdit && onInlineDeleteProduct && (
+                    <InlineCardAdminButtons
+                      itemLabel={prod.name}
+                      testIdPrefix={`home-prod-${prod.id}`}
+                      onEdit={() => onInlineEdit({ kind: 'product', item: prod })}
+                      onDelete={() => onInlineDeleteProduct(prod.id)}
+                      compact
+                    />
+                  )}
                 </div>
                 <div className="p-4 space-y-1.5">
                   <p className="text-[11.5px] text-[#55635B]">
@@ -563,7 +671,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
                     {prod.name}
                   </h3>
                   <p className="text-[12px] text-[#2D5A43]">
-                    {prod.seedType} · {prod.germinationRate}
+                    {prod.seedType || prod.subCategory}
+                    {prod.germinationRate ? ` · ${prod.germinationRate}` : ''}
                   </p>
                 </div>
               </div>
@@ -582,6 +691,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
               </div>
             </div>
           ))}
+
+          {canEditInline && onInlineEdit && (
+            <InlineAddGridCard
+              title="Add New Product"
+              subtitle="Add a seed, fertilizer, crop protection, or organic listing live."
+              testId="inline-add-home-product"
+              minHeightClass="min-h-[240px]"
+              onClick={() => onInlineEdit({ kind: 'product', item: null, defaultVertical: 'seeds' })}
+            />
+          )}
         </div>
       </section>
 
@@ -633,14 +752,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <section className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-10 pb-14">
         <div className="bg-[#143A28] rounded-[12px] p-7 sm:p-10 text-white flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
-            <p className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-[#D99B26]">
-              FPOs · Local Tractor Owners · Agricultural Dealers
-            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-[#D99B26]">
+                {banner.eyebrow}
+              </p>
+              {canEditInline && onInlineEdit && (
+                <InlineSectionEditButton
+                  label="Edit Section"
+                  testId="inline-edit-section-home-banner"
+                  variant="dark"
+                  onClick={() => onInlineEdit({ kind: 'section', section: 'homeBanner' })}
+                />
+              )}
+            </div>
             <h2 className="text-[24px] sm:text-[28px] font-bold tracking-[-0.02em]">
-              Grow your agricultural business with Agro Connect.
+              {banner.headline}
             </h2>
             <p className="text-[14.5px] text-[#DCE6E0] leading-relaxed">
-              List idle tractors with zero upfront fees (pay commission only on completed jobs), or unlock Tier 1–3 wholesale pricing on seeds and fertilizers for your village shop or cooperative.
+              {banner.subtext}
             </p>
           </div>
           <div className="flex flex-wrap gap-3 shrink-0">

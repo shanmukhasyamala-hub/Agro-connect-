@@ -1,6 +1,7 @@
-import type { MandalOption, PlatformState } from '../types/agro';
+import type { MandalOption, PlatformState, SiteContent } from '../types/agro';
 import { calculateBookingCost } from '../utils/agroLogic';
 import { AGRI_PRODUCTS } from './agriCatalogData';
+import { INITIAL_SELLERS } from './sellersData';
 
 export const HERO_IMAGE = '/src/assets/images/hero_tractor_field_1798126543931.jpg';
 export const IMG_MAHINDRA = '/src/assets/images/mahindra_red_tractor_1798126544845.jpg';
@@ -8,6 +9,60 @@ export const IMG_SWARAJ = '/src/assets/images/swaraj_blue_tractor_1798126545483.
 export const IMG_JOHN_DEERE = '/src/assets/images/green_rowcrop_tractor_1798126545996.jpg';
 export const IMG_KUBOTA = '/src/assets/images/orange_harvest_tractor_1798126547079.jpg';
 export const IMG_ROTAVATOR = '/src/assets/images/rotavator_implements_yard_1798126547464.jpg';
+
+export const DEFAULT_SITE_CONTENT: SiteContent = {
+  homeHero: {
+    eyebrow: 'FARM EQUIPMENT NETWORK • EST. 2026',
+    headline: 'Farm machinery rentals & genuine agri-inputs, built for local mandals.',
+    subtext:
+      'Rent RC-verified tractors from neighboring owners or order batch-certified seeds, fertilizers, crop protection, and organic inputs with transparent pricing.',
+    heroImage: HERO_IMAGE,
+    trustStats: [
+      { title: 'RC-Verified Owners', subtitle: 'Every tractor checked before listing' },
+      { title: 'Genuine Agri-Inputs', subtitle: 'Batch-certified seeds & fertilizers' },
+      { title: 'Upfront Fuel & Driver Rates', subtitle: 'No hidden field-day surprises' },
+      { title: '5–25 km Mandal Dispatch', subtitle: 'Siddipet, Gajwel, Narsampet & more' },
+    ],
+  },
+  homeBanner: {
+    eyebrow: 'FPOs · Local Tractor Owners · Agricultural Dealers',
+    headline: 'Grow your agricultural business with Agro Connect.',
+    subtext:
+      'List idle tractors with zero upfront fees (pay commission only on completed jobs), or unlock Tier 1–3 wholesale pricing on seeds and fertilizers for your village shop or cooperative.',
+  },
+  verticalHeaders: {
+    seeds: {
+      title: 'Certified & Hybrid Seeds',
+      subtitle:
+        'Lab-tested, high-germination paddy, cotton, maize, pulse, vegetable, and wheat seeds sourced directly from authorized seed houses.',
+      trustNote: 'Every seed lot carries batch germination certificates & tamper-evident seals.',
+    },
+    fertilizers: {
+      title: 'Fertilizers & Soil Nutrition',
+      subtitle:
+        'Genuine granular DAP, nano-urea, water-soluble NPK grades, chelated micronutrients, and FCO-certified organic soil enhancers.',
+      trustNote: 'MRP-verified bags dispatched from authorized mandal fertilizer depots.',
+    },
+    'crop-protection': {
+      title: 'Crop Protection & Bio-Care',
+      subtitle:
+        'Targeted herbicides, systemic fungicides, pesticides, and residue-free bio-pesticides with clear per-acre dosage and safety labels.',
+      trustNote: 'Includes per-acre dilution guidance and safe pre-harvest interval advisories.',
+    },
+    organic: {
+      title: 'Certified Organic Products',
+      subtitle:
+        'NPOP, OMRI, and PGS-India verified vermicompost, cold-pressed neem oil, live microbial bio-fertilizers, and untreated heirloom seeds.',
+      trustNote: 'Zero synthetic residue — certified for organic FPO clusters and export plots.',
+    },
+    equipment: {
+      title: 'Agriculture Equipment Hub',
+      subtitle:
+        'Rent RC-verified tractors & implements on the live mandal map, or buy new & certified machinery from authorized dealers.',
+      trustNote: 'All listed tractors undergo RC registration & implement checks before dispatch.',
+    },
+  },
+};
 
 export const MANDALS: MandalOption[] = [
   {
@@ -123,6 +178,7 @@ export function createInitialPlatformState(): PlatformState {
   return {
     cropCategories: [...ALL_CROP_CATEGORIES],
     agriProducts: AGRI_PRODUCTS.map((p) => ({ ...p, crops: [...p.crops] })),
+    sellers: INITIAL_SELLERS.map((s) => ({ ...s, verticals: [...s.verticals] })),
     equipment: [
       {
         id: 'eq-mahindra-575',
@@ -785,5 +841,19 @@ export function createInitialPlatformState(): PlatformState {
     serviceRequests: [],
     wholesaleQuotes: [],
     contactInquiries: [],
+    siteContent: {
+      homeHero: {
+        ...DEFAULT_SITE_CONTENT.homeHero,
+        trustStats: DEFAULT_SITE_CONTENT.homeHero.trustStats.map((t) => ({ ...t })),
+      },
+      homeBanner: { ...DEFAULT_SITE_CONTENT.homeBanner },
+      verticalHeaders: {
+        seeds: { ...DEFAULT_SITE_CONTENT.verticalHeaders.seeds },
+        fertilizers: { ...DEFAULT_SITE_CONTENT.verticalHeaders.fertilizers },
+        'crop-protection': { ...DEFAULT_SITE_CONTENT.verticalHeaders['crop-protection'] },
+        organic: { ...DEFAULT_SITE_CONTENT.verticalHeaders.organic },
+        equipment: { ...DEFAULT_SITE_CONTENT.verticalHeaders.equipment },
+      },
+    },
   };
 }

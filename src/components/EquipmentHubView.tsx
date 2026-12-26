@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import {
   ArrowRight,
   MapPin,
+  Plus,
   Search,
   Star,
   Store,
@@ -11,16 +12,24 @@ import type {
   BookingRecord,
   BookingStatus,
   EquipmentItem,
+  SiteContent,
   UserProfile,
 } from '../types/agro';
 import { MapBookingDashboard } from './MapBookingDashboard';
 import { ResilientImage, VerifiedBadge } from './AgroLogo';
 import { formatINR } from '../utils/agroLogic';
+import type { AdminEditTarget } from './AdminEditModal';
+import {
+  InlineAddGridCard,
+  InlineCardAdminButtons,
+  InlineSectionEditButton,
+} from './InlineAdminControls';
 
 interface EquipmentHubViewProps {
   equipment: EquipmentItem[];
   bookings: BookingRecord[];
   currentUser: UserProfile;
+  siteContent?: SiteContent;
   selectedMandal: string;
   initialMode?: 'rent' | 'buy';
   initialSelectedId?: string | null;
@@ -29,12 +38,16 @@ interface EquipmentHubViewProps {
   onInspectEquipment: (item: EquipmentItem) => void;
   onUpdateBookingStatus: (id: string, status: BookingStatus) => Promise<void>;
   onNavigateListEquipment: () => void;
+  canEditInline?: boolean;
+  onInlineEdit?: (target: AdminEditTarget) => void;
+  onInlineDeleteEquipment?: (id: string) => Promise<void>;
 }
 
 export const EquipmentHubView: React.FC<EquipmentHubViewProps> = ({
   equipment,
   bookings,
   currentUser,
+  siteContent,
   selectedMandal,
   initialMode = 'rent',
   initialSelectedId,
@@ -43,6 +56,9 @@ export const EquipmentHubView: React.FC<EquipmentHubViewProps> = ({
   onInspectEquipment,
   onUpdateBookingStatus,
   onNavigateListEquipment,
+  canEditInline = false,
+  onInlineEdit,
+  onInlineDeleteEquipment,
 }) => {
   const [mode, setMode] = useState<'rent' | 'buy'>(initialMode);
   const [buyQuery, setBuyQuery] = useState('');
@@ -70,11 +86,27 @@ export const EquipmentHubView: React.FC<EquipmentHubViewProps> = ({
       <div className="bg-white border-b border-[#E5E3DC]">
         <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="text-[24px] sm:text-[28px] font-bold text-[#143A28] tracking-[-0.02em]">
-              Agriculture Equipment Hub
-            </h1>
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="text-[24px] sm:text-[28px] font-bold text-[#143A28] tracking-[-0.02em]">
+                {siteContent?.verticalHeaders?.equipment?.title || 'Agriculture Equipment Hub'}
+              </h1>
+              {canEditInline && onInlineEdit && (
+                <InlineSectionEditButton
+                  label="Edit Section"
+                  testId="inline-edit-section-equipment"
+                  onClick={() =>
+                    onInlineEdit({
+                      kind: 'section',
+                      section: 'verticalHeader',
+                      verticalKey: 'equipment',
+                    })
+                  }
+                />
+              )}
+            </div>
             <p className="text-[13.5px] text-[#55635B] mt-0.5">
-              Rent RC-verified tractors &amp; implements on the live mandal map, or buy new &amp; certified machinery from authorized dealers.
+              {siteContent?.verticalHeaders?.equipment?.subtitle ||
+                'Rent RC-verified tractors & implements on the live mandal map, or buy new & certified machinery from authorized dealers.'}
             </p>
           </div>
 
@@ -116,6 +148,20 @@ export const EquipmentHubView: React.FC<EquipmentHubViewProps> = ({
               </button>
             </div>
 
+            {canEditInline && onInlineEdit && (
+              <button
+                type="button"
+                data-testid="inline-add-equipment-header"
+                onClick={() =>
+                  onInlineEdit({ kind: 'equipment', item: null, defaultMode: mode })
+                }
+                className="min-h-[44px] sm:min-h-0 px-3.5 py-2.5 rounded-lg bg-[#143A28] hover:bg-[#2D5A43] text-white text-[12.5px] font-semibold whitespace-nowrap inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <Plus className="w-4 h-4 text-[#D99B26]" aria-hidden="true" />
+                Add Equipment
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onNavigateListEquipment}
@@ -140,6 +186,9 @@ export const EquipmentHubView: React.FC<EquipmentHubViewProps> = ({
           onRequestRental={onRequestRental}
           onInspectEquipment={onInspectEquipment}
           onUpdateBookingStatus={onUpdateBookingStatus}
+          canEditInline={canEditInline}
+          onInlineEdit={onInlineEdit}
+          onInlineDeleteEquipment={onInlineDeleteEquipment}
         />
       )}
 
@@ -193,6 +242,14 @@ export const EquipmentHubView: React.FC<EquipmentHubViewProps> = ({
                     <span className="absolute top-3 left-3 bg-[#143A28] text-white text-[11.5px] font-semibold px-2.5 py-1 rounded-md">
                       {item.condition || 'New'} · For Sale
                     </span>
+                    {canEditInline && onInlineEdit && onInlineDeleteEquipment && (
+                      <InlineCardAdminButtons
+                        itemLabel={item.title}
+                        testIdPrefix={`buy-eq-${item.id}`}
+                        onEdit={() => onInlineEdit({ kind: 'equipment', item })}
+                        onDelete={() => onInlineDeleteEquipment(item.id)}
+                      />
+                    )}
                   </div>
 
                   <div className="p-5 space-y-3">
@@ -252,6 +309,18 @@ export const EquipmentHubView: React.FC<EquipmentHubViewProps> = ({
                 </div>
               </article>
             ))}
+
+            {canEditInline && onInlineEdit && (
+              <InlineAddGridCard
+                title="Add New Machinery For Sale"
+                subtitle="Upload tractor photo, dealer price, HP, and publish live."
+                testId="inline-add-buy-equipment"
+                minHeightClass="min-h-[340px]"
+                onClick={() =>
+                  onInlineEdit({ kind: 'equipment', item: null, defaultMode: 'buy' })
+                }
+              />
+            )}
           </div>
         </div>
       )}

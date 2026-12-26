@@ -33,6 +33,7 @@ interface NavbarProps {
   onOpenAuth: () => void;
   onOpenMyDashboard: () => void;
   onSignOut: () => void;
+  isAuthorizedAdmin?: boolean;
 }
 
 const PRODUCT_DROPDOWN_ITEMS: {
@@ -81,6 +82,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenAuth,
   onOpenMyDashboard,
   onSignOut,
+  isAuthorizedAdmin = false,
 }) => {
   const [productsOpen, setProductsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -200,7 +202,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               <Lock className="w-3 h-3 text-[#D99B26]" aria-hidden="true" />
-              Admin Login
+              {isAuthorizedAdmin ? 'Orders & Approvals' : 'Admin Login'}
             </button>
           </div>
         </div>
@@ -581,7 +583,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 >
                   <span className="inline-flex items-center gap-2">
                     <Lock className="w-4 h-4 text-[#D99B26]" aria-hidden="true" />
-                    Admin Login
+                    {isAuthorizedAdmin ? 'Orders & Approvals' : 'Admin Login'}
                   </span>
                   <span className="text-[11.5px] font-medium opacity-75">Operations</span>
                 </button>

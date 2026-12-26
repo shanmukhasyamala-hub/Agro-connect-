@@ -8,6 +8,7 @@ import {
   buildEquipmentFromApprovedSubmission,
   calculateBookingCost,
 } from './src/utils/agroLogic';
+import { mergeSiteContent } from './src/utils/adminEditLogic';
 import type {
   AgriProduct,
   BookingRecord,
@@ -15,6 +16,7 @@ import type {
   EquipmentItem,
   OwnerOnboardingSubmission,
   PlatformState,
+  SellerPartner,
   UserProfile,
 } from './src/types/agro';
 
@@ -38,10 +40,15 @@ function loadState(): PlatformState {
             Array.isArray(parsed.agriProducts) && parsed.agriProducts.length > 0
               ? parsed.agriProducts
               : initial.agriProducts,
+          sellers:
+            Array.isArray(parsed.sellers) && parsed.sellers.length > 0
+              ? parsed.sellers
+              : initial.sellers,
           orders: Array.isArray(parsed.orders) ? parsed.orders : [],
           serviceRequests: Array.isArray(parsed.serviceRequests) ? parsed.serviceRequests : [],
           wholesaleQuotes: Array.isArray(parsed.wholesaleQuotes) ? parsed.wholesaleQuotes : [],
           contactInquiries: Array.isArray(parsed.contactInquiries) ? parsed.contactInquiries : [],
+          siteContent: mergeSiteContent(initial.siteContent, parsed.siteContent),
         };
       }
     }
@@ -446,6 +453,68 @@ async function startServer() {
     }
     saveState(state);
     return res.json({ deletedId: id, state });
+  });
+
+  // Add a Seller / Verified Partner
+  app.post('/api/sellers', (req, res) => {
+    const body = req.body as Partial<SellerPartner>;
+    if (!body.name?.trim()) {
+      return res.status(400).json({ error: 'Seller name is required' });
+    }
+    const newSeller: SellerPartner = {
+      id: body.id || `sel-${Date.now()}`,
+      name: body.name.trim(),
+      businessType: body.businessType || 'Authorized Dealer',
+      village: body.village?.trim() || 'Chinnakodur',
+      mandal: body.mandal?.trim() || 'Siddipet Mandal',
+      district: body.district?.trim() || 'Siddipet',
+      phone: body.phone?.trim() || '+91 98480 12000',
+      gstNumber: body.gstNumber?.trim() || '',
+      verified: body.verified !== false,
+      status: body.status || 'approved',
+      verticals: body.verticals && body.verticals.length > 0 ? body.verticals : ['seeds'],
+      photo: body.photo?.trim() || '/src/assets/images/agri_seeds_pack_1798127840222.jpg',
+      rating: Number(body.rating ?? 4.8),
+      description:
+        body.description?.trim() ||
+        'Verified agricultural dealer & local mandal partner on Agro Connect.',
+    };
+    state.sellers = [newSeller, ...state.sellers];
+    saveState(state);
+    return res.status(201).json({ seller: newSeller, state });
+  });
+
+  // Update a Seller / Verified Partner (approve, reject, edit photo/details)
+  app.patch('/api/sellers/:id', (req, res) => {
+    const { id } = req.params;
+    const patch = req.body as Partial<SellerPartner>;
+    const idx = state.sellers.findIndex((s) => s.id === id);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Seller not found' });
+    }
+    state.sellers[idx] = { ...state.sellers[idx], ...patch };
+    saveState(state);
+    return res.json({ seller: state.sellers[idx], state });
+  });
+
+  // Delete a Seller / Verified Partner
+  app.delete('/api/sellers/:id', (req, res) => {
+    const { id } = req.params;
+    const before = state.sellers.length;
+    state.sellers = state.sellers.filter((s) => s.id !== id);
+    if (state.sellers.length === before) {
+      return res.status(404).json({ error: 'Seller not found' });
+    }
+    saveState(state);
+    return res.json({ deletedId: id, state });
+  });
+
+  // Update editable live website sections (Hero, Trust Stats, Banner, Vertical Headers)
+  app.patch('/api/site-content', (req, res) => {
+    const patch = req.body as Partial<PlatformState['siteContent']>;
+    state.siteContent = mergeSiteContent(state.siteContent, patch);
+    saveState(state);
+    return res.json({ siteContent: state.siteContent, state });
   });
 
   // Register a new Farmer or Dealer account

@@ -52,6 +52,38 @@ export interface MandalOption {
   villages: string[];
 }
 
+export type SellerVertical = AgriProductVertical | 'equipment';
+
+export interface SellerPartner {
+  id: string;
+  name: string;
+  businessType: 'Authorized Dealer' | 'FPO Cooperative' | 'Seed House' | 'Equipment Partner';
+  village: string;
+  mandal: string;
+  district: string;
+  phone: string;
+  gstNumber?: string;
+  verified: boolean;
+  status: 'approved' | 'pending' | 'rejected';
+  verticals: SellerVertical[];
+  photo: string;
+  rating: number;
+  description: string;
+}
+
+export interface ProductSellerOffer {
+  sellerId: string;
+  sellerName: string;
+  businessType: SellerPartner['businessType'];
+  village: string;
+  mandal: string;
+  phone: string;
+  verified: boolean;
+  price: number;
+  inStock: boolean;
+  deliveryNote: string;
+}
+
 export interface AgriProduct {
   id: string;
   vertical: AgriProductVertical;
@@ -71,6 +103,12 @@ export interface AgriProduct {
   inStock: boolean;
   image: string;
   summary: string;
+  // Seller / Partner attribution
+  sellerId?: string;
+  sellerName?: string;
+  sellerVillage?: string;
+  sellerMandal?: string;
+  sellerVerified?: boolean;
   // Vertical-specific specifications
   seedType?: 'Hybrid' | 'Certified' | 'Open-Pollinated';
   germinationRate?: string;
@@ -315,9 +353,39 @@ export interface AppNotification {
   targetView?: AppView;
 }
 
+export interface TrustStatItem {
+  title: string;
+  subtitle: string;
+}
+
+export interface VerticalHeaderContent {
+  title: string;
+  subtitle: string;
+  trustNote: string;
+}
+
+export type EditableVerticalKey = AgriProductVertical | 'equipment';
+
+export interface SiteContent {
+  homeHero: {
+    eyebrow: string;
+    headline: string;
+    subtext: string;
+    heroImage: string;
+    trustStats: TrustStatItem[];
+  };
+  homeBanner: {
+    eyebrow: string;
+    headline: string;
+    subtext: string;
+  };
+  verticalHeaders: Record<EditableVerticalKey, VerticalHeaderContent>;
+}
+
 export interface PlatformState {
   equipment: EquipmentItem[];
   agriProducts: AgriProduct[];
+  sellers: SellerPartner[];
   bookings: BookingRecord[];
   ownerSubmissions: OwnerOnboardingSubmission[];
   users: UserProfile[];
@@ -327,4 +395,5 @@ export interface PlatformState {
   serviceRequests: ServiceRequestRecord[];
   wholesaleQuotes: WholesaleQuoteRecord[];
   contactInquiries: ContactInquiryRecord[];
+  siteContent: SiteContent;
 }
