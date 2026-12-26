@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
 
 @theme {
   --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -30,6 +31,26 @@
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Keep Leaflet panes cleanly beneath sticky header (z-50) and drawers/modals */
+.leaflet-container {
+  font-family: var(--font-sans);
+  z-index: 1;
+}
+
+.leaflet-pane {
+  z-index: 10 !important;
+}
+
+.leaflet-top,
+.leaflet-bottom {
+  z-index: 20 !important;
+}
+
+.agro-leaflet-pin {
+  background: transparent;
+  border: none;
 }
 
 /* Subtle custom scrollbars for agreements and feeds */

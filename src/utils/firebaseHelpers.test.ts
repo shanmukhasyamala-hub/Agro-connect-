@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  ADMIN_EMAIL,
   formatIndianE164Phone,
+  isAuthorizedAdminEmail,
   mapFirebaseAuthError,
   mapIntentToRoleLabel,
   mapRoleLabelToIntent,
@@ -30,6 +32,15 @@ test('validateFirebaseEnvConfig flags missing and PASTE_YOUR placeholders cleanl
   });
   assert.equal(valid.isConfigured, true);
   assert.deepEqual(valid.missingKeys, []);
+});
+
+test('isAuthorizedAdminEmail permits only saivardhan0016@gmail.com case-insensitively', () => {
+  assert.equal(ADMIN_EMAIL, 'saivardhan0016@gmail.com');
+  assert.equal(isAuthorizedAdminEmail('saivardhan0016@gmail.com'), true);
+  assert.equal(isAuthorizedAdminEmail('  SAIVARDHAN0016@GMAIL.COM '), true);
+  assert.equal(isAuthorizedAdminEmail('farmer@example.com'), false);
+  assert.equal(isAuthorizedAdminEmail(''), false);
+  assert.equal(isAuthorizedAdminEmail(null), false);
 });
 
 test('formatIndianE164Phone formats +91 + 10 digits with zero spaces and rejects invalid inputs', () => {

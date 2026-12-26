@@ -15,7 +15,7 @@ export type MachineryCategory =
 
 export type AvailabilityStatus = 'Available Today' | 'Available Tomorrow' | 'Booked' | 'For Sale';
 
-export type VerificationStatus = 'verified' | 'pending' | 'changes_requested';
+export type VerificationStatus = 'verified' | 'pending' | 'changes_requested' | 'rejected';
 
 export type DurationUnit = 'hours' | 'days' | 'acres';
 
@@ -206,6 +206,7 @@ export interface EquipmentItem {
   description: string;
   registrationNo: string;
   mapCoords: { x: number; y: number };
+  geoCoords?: { lat: number; lng: number };
   featured?: boolean;
 }
 
@@ -316,6 +317,7 @@ export interface AppNotification {
 
 export interface PlatformState {
   equipment: EquipmentItem[];
+  agriProducts: AgriProduct[];
   bookings: BookingRecord[];
   ownerSubmissions: OwnerOnboardingSubmission[];
   users: UserProfile[];

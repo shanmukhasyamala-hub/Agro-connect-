@@ -6,7 +6,6 @@ import {
   MapPin,
   Menu,
   ShoppingBag,
-  ShieldCheck,
   Sprout,
   FlaskConical,
   ShieldAlert,
@@ -32,7 +31,6 @@ interface NavbarProps {
   onOpenAuth: () => void;
   onOpenMyDashboard: () => void;
   onSignOut: () => void;
-  pendingApprovalsCount: number;
 }
 
 const PRODUCT_DROPDOWN_ITEMS: {
@@ -81,7 +79,6 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenAuth,
   onOpenMyDashboard,
   onSignOut,
-  pendingApprovalsCount,
 }) => {
   const [productsOpen, setProductsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -379,22 +376,6 @@ export const Navbar: React.FC<NavbarProps> = ({
 
                     <button
                       type="button"
-                      onClick={() => go('admin')}
-                      className="w-full px-2.5 py-2 rounded-lg text-left text-[12.5px] font-medium text-[#143A28] hover:bg-[#FAF9F5] flex items-center justify-between cursor-pointer"
-                    >
-                      <span className="inline-flex items-center gap-2">
-                        <ShieldCheck className="w-4 h-4 text-[#D99B26]" />
-                        Admin Verification Panel
-                      </span>
-                      {pendingApprovalsCount > 0 && (
-                        <span className="font-mono text-[11px] font-bold text-[#9A6B12]">
-                          {pendingApprovalsCount}
-                        </span>
-                      )}
-                    </button>
-
-                    <button
-                      type="button"
                       onClick={() => {
                         setProfileOpen(false);
                         onOpenAuth();
@@ -519,7 +500,6 @@ export const Navbar: React.FC<NavbarProps> = ({
                     ['become-dealer', 'Become a Dealer'],
                     ['about', 'About Us'],
                     ['contact', 'Contact Us'],
-                    ['admin', 'Admin Verification Panel'],
                   ] as const
                 ).map(([view, label]) => (
                   <button

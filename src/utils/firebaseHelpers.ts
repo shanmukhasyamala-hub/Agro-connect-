@@ -2,6 +2,13 @@ import type { UserIntent } from '../types/agro';
 
 export type FirebaseRoleLabel = 'Buying' | 'Renting' | 'Selling' | 'Dealer';
 
+export const ADMIN_EMAIL = 'saivardhan0016@gmail.com';
+
+export function isAuthorizedAdminEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return email.trim().toLowerCase() === ADMIN_EMAIL;
+}
+
 export const REQUIRED_FIREBASE_ENV_KEYS = [
   'VITE_FIREBASE_API_KEY',
   'VITE_FIREBASE_AUTH_DOMAIN',

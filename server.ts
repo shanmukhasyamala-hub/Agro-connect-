@@ -9,6 +9,7 @@ import {
   calculateBookingCost,
 } from './src/utils/agroLogic';
 import type {
+  AgriProduct,
   BookingRecord,
   BookingStatus,
   EquipmentItem,
@@ -33,6 +34,10 @@ function loadState(): PlatformState {
         return {
           ...initial,
           ...parsed,
+          agriProducts:
+            Array.isArray(parsed.agriProducts) && parsed.agriProducts.length > 0
+              ? parsed.agriProducts
+              : initial.agriProducts,
           orders: Array.isArray(parsed.orders) ? parsed.orders : [],
           serviceRequests: Array.isArray(parsed.serviceRequests) ? parsed.serviceRequests : [],
           wholesaleQuotes: Array.isArray(parsed.wholesaleQuotes) ? parsed.wholesaleQuotes : [],
@@ -227,11 +232,11 @@ async function startServer() {
     return res.status(201).json({ submission, state });
   });
 
-  // Admin approve or request changes on an owner onboarding submission
+  // Admin approve, reject, or request changes on an owner onboarding submission
   app.patch('/api/admin/approvals/:id', (req, res) => {
     const { id } = req.params;
     const { decision, adminNote } = req.body as {
-      decision: 'verified' | 'changes_requested';
+      decision: 'verified' | 'changes_requested' | 'rejected';
       adminNote?: string;
     };
 
@@ -282,7 +287,69 @@ async function startServer() {
     return res.json({ submission: state.ownerSubmissions[idx], state });
   });
 
-  // Toggle verified status or availability directly on catalog equipment
+  // Add a new Equipment listing directly from Admin Manager
+  app.post('/api/equipment', (req, res) => {
+    const body = req.body as Partial<EquipmentItem>;
+    if (!body.title?.trim() || !body.brand?.trim()) {
+      return res.status(400).json({ error: 'Title and brand are required' });
+    }
+    const mode = body.mode === 'buy' ? 'buy' : 'rent';
+    const newItem: EquipmentItem = {
+      id: `eq-adm-${Date.now()}`,
+      title: body.title.trim(),
+      brand: body.brand.trim(),
+      model: body.model?.trim() || body.title.trim(),
+      horsepower: Math.max(15, Number(body.horsepower ?? 45)),
+      year: Number(body.year ?? 2025),
+      mode,
+      category: body.category || 'Utility Tractors',
+      condition: mode === 'buy' ? body.condition || 'New' : undefined,
+      hourlyRate: mode === 'rent' ? Math.max(100, Number(body.hourlyRate ?? 480)) : undefined,
+      dailyRate: mode === 'rent' ? Math.max(300, Number(body.dailyRate ?? 1300)) : undefined,
+      acreRate: mode === 'rent' ? Math.max(200, Number(body.acreRate ?? 750)) : undefined,
+      salePrice: mode === 'buy' ? Math.max(10000, Number(body.salePrice ?? 650000)) : undefined,
+      operatorDailyRate: mode === 'rent' ? Number(body.operatorDailyRate ?? 550) : 0,
+      operatorHourlyRate: mode === 'rent' ? Number(body.operatorHourlyRate ?? 80) : 0,
+      fuelIncludedDefault: Boolean(body.fuelIncludedDefault),
+      estimatedFuelPerHour: mode === 'rent' ? 220 : 0,
+      ownerId: `adm-own-${Date.now()}`,
+      ownerName: body.ownerName?.trim() || 'Agro Connect Verified Partner',
+      ownerPhone: body.ownerPhone?.trim() || '+91 98480 12000',
+      ownerType: mode === 'buy' ? 'dealer' : 'owner',
+      ownerVerified: body.ownerVerified !== false,
+      rating: 4.9,
+      completedRentals: 0,
+      village: body.village?.trim() || 'Chinnakodur',
+      mandal: body.mandal?.trim() || 'Siddipet Mandal',
+      district: body.district?.trim() || 'Siddipet',
+      distanceKm: Number(body.distanceKm ?? 3.2),
+      deliveryAvailable: true,
+      availability: body.availability || (mode === 'buy' ? 'For Sale' : 'Available Today'),
+      availableDates: mode === 'buy' ? ['Ready for Delivery'] : ['Today', 'Tomorrow'],
+      crops: body.crops && body.crops.length > 0 ? body.crops : ['Paddy', 'Cotton', 'Maize'],
+      implements:
+        body.implements && body.implements.length > 0
+          ? body.implements
+          : ['Rotavator (6 ft)', '9-Tyne Cultivator'],
+      useTags: mode === 'buy' ? ['Admin Listed', 'Verified Dealer'] : ['Admin Verified', 'Ready'],
+      images:
+        body.images && body.images.length > 0
+          ? body.images
+          : ['/src/assets/images/mahindra_red_tractor_1798126544845.jpg'],
+      description:
+        body.description?.trim() ||
+        'Verified agricultural machinery listed via Agro Connect Operations.',
+      registrationNo: body.registrationNo?.trim() || `TS-36-AC-${Math.floor(1000 + Math.random() * 8999)}`,
+      mapCoords: { x: 44, y: 46 },
+      geoCoords: { lat: 18.108 + (Math.random() - 0.5) * 0.06, lng: 78.855 + (Math.random() - 0.5) * 0.06 },
+      featured: false,
+    };
+    state.equipment = [newItem, ...state.equipment];
+    saveState(state);
+    return res.status(201).json({ equipment: newItem, state });
+  });
+
+  // Toggle verified status, price, or availability directly on catalog equipment
   app.patch('/api/equipment/:id', (req, res) => {
     const { id } = req.params;
     const patch = req.body as Partial<EquipmentItem>;
@@ -293,6 +360,92 @@ async function startServer() {
     state.equipment[idx] = { ...state.equipment[idx], ...patch };
     saveState(state);
     return res.json({ equipment: state.equipment[idx], state });
+  });
+
+  // Delete an equipment listing from catalog
+  app.delete('/api/equipment/:id', (req, res) => {
+    const { id } = req.params;
+    const before = state.equipment.length;
+    state.equipment = state.equipment.filter((e) => e.id !== id);
+    if (state.equipment.length === before) {
+      return res.status(404).json({ error: 'Equipment not found' });
+    }
+    saveState(state);
+    return res.json({ deletedId: id, state });
+  });
+
+  // Add a new Agri-Input Product (Seeds, Fertilizers, Crop Protection, Organic Products)
+  app.post('/api/products', (req, res) => {
+    const body = req.body as Partial<AgriProduct>;
+    if (!body.name?.trim() || !body.brand?.trim() || !body.vertical) {
+      return res.status(400).json({ error: 'Product name, brand, and category vertical are required' });
+    }
+    const price = Math.max(1, Number(body.price ?? 450));
+    const mrp = Math.max(price, Number(body.mrp ?? Math.round(price * 1.12)));
+    const verticalDefaultImg: Record<AgriProduct['vertical'], string> = {
+      seeds: '/src/assets/images/agri_seeds_pack_1798127840222.jpg',
+      fertilizers: '/src/assets/images/agri_fertilizer_granules_1798127838277.jpg',
+      'crop-protection': '/src/assets/images/crop_protection_bottles_1798127841962.jpg',
+      organic: '/src/assets/images/organic_vermicompost_neem_1798127842949.jpg',
+    };
+    const newProduct: AgriProduct = {
+      id: `prd-${Date.now()}`,
+      vertical: body.vertical,
+      name: body.name.trim(),
+      brand: body.brand.trim(),
+      subCategory: body.subCategory?.trim() || 'Certified',
+      crops: body.crops && body.crops.length > 0 ? body.crops : ['Paddy', 'Cotton'],
+      price,
+      mrp,
+      packSize: body.packSize?.trim() || '5 kg Pack',
+      unitLabel: body.unitLabel?.trim() || 'per pack',
+      moqBulk: Math.max(5, Number(body.moqBulk ?? 10)),
+      bulkPrice: Math.max(1, Number(body.bulkPrice ?? Math.round(price * 0.9))),
+      verifiedBrand: body.verifiedBrand !== false,
+      rating: 4.8,
+      reviewCount: 1,
+      inStock: body.inStock !== false,
+      image: body.image?.trim() || verticalDefaultImg[body.vertical],
+      summary:
+        body.summary?.trim() ||
+        'Batch-verified agricultural input supplied through Agro Connect authorized depots.',
+      seedType: body.seedType,
+      germinationRate: body.germinationRate,
+      fertilizerType: body.fertilizerType,
+      applicationRate: body.applicationRate,
+      soilSuitability: body.soilSuitability,
+      targetPest: body.targetPest,
+      safetyDosage: body.safetyDosage,
+      organicCertification: body.organicCertification,
+    };
+    state.agriProducts = [newProduct, ...state.agriProducts];
+    saveState(state);
+    return res.status(201).json({ product: newProduct, state });
+  });
+
+  // Update an Agri-Input Product (price, availability, pack size, etc.)
+  app.patch('/api/products/:id', (req, res) => {
+    const { id } = req.params;
+    const patch = req.body as Partial<AgriProduct>;
+    const idx = state.agriProducts.findIndex((p) => p.id === id);
+    if (idx === -1) {
+      return res.status(404).json({ error: 'Product not found' });
+    }
+    state.agriProducts[idx] = { ...state.agriProducts[idx], ...patch };
+    saveState(state);
+    return res.json({ product: state.agriProducts[idx], state });
+  });
+
+  // Delete an Agri-Input Product
+  app.delete('/api/products/:id', (req, res) => {
+    const { id } = req.params;
+    const before = state.agriProducts.length;
+    state.agriProducts = state.agriProducts.filter((p) => p.id !== id);
+    if (state.agriProducts.length === before) {
+      return res.status(404).json({ error: 'Product not found' });
+    }
+    saveState(state);
+    return res.json({ deletedId: id, state });
   });
 
   // Register a new Farmer or Dealer account

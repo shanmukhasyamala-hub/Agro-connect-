@@ -1,5 +1,4 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Loader2 } from 'lucide-react';
 import { AgroLogo } from './components/AgroLogo';
 import { Navbar } from './components/Navbar';
 import { HomeView } from './components/HomeView';
@@ -114,10 +113,6 @@ export default function App() {
 
   // Fallback user profile for guest rental browsing/booking modals
   const activeBookingUser: UserProfile = signedInUser || state.users[0];
-
-  const pendingApprovalsCount = state.ownerSubmissions.filter(
-    (s) => s.status === 'pending'
-  ).length;
 
   const cartCount = cartItems.reduce((sum, entry) => sum + entry.quantity, 0);
 
@@ -321,13 +316,25 @@ export default function App() {
 
   const handleApproveSubmission = async (
     submissionId: string,
-    decision: 'verified' | 'changes_requested',
+    decision: 'verified' | 'changes_requested' | 'rejected',
     adminNote?: string
   ) => {
     const res = await fetch(`/api/admin/approvals/${encodeURIComponent(submissionId)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ decision, adminNote }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { state: PlatformState };
+      if (data.state) setState(data.state);
+    }
+  };
+
+  const handleCreateEquipment = async (payload: Partial<EquipmentItem>) => {
+    const res = await fetch('/api/equipment', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
     });
     if (res.ok) {
       const data = (await res.json()) as { state: PlatformState };
@@ -343,6 +350,53 @@ export default function App() {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { state: PlatformState };
+      if (data.state) setState(data.state);
+    }
+  };
+
+  const handleDeleteEquipment = async (equipmentId: string) => {
+    const res = await fetch(`/api/equipment/${encodeURIComponent(equipmentId)}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { state: PlatformState };
+      if (data.state) setState(data.state);
+    }
+  };
+
+  const handleCreateProduct = async (payload: Partial<AgriProduct>) => {
+    const res = await fetch('/api/products', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { state: PlatformState };
+      if (data.state) setState(data.state);
+    }
+  };
+
+  const handlePatchProduct = async (
+    productId: string,
+    patch: Partial<AgriProduct>
+  ) => {
+    const res = await fetch(`/api/products/${encodeURIComponent(productId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { state: PlatformState };
+      if (data.state) setState(data.state);
+    }
+  };
+
+  const handleDeleteProduct = async (productId: string) => {
+    const res = await fetch(`/api/products/${encodeURIComponent(productId)}`, {
+      method: 'DELETE',
     });
     if (res.ok) {
       const data = (await res.json()) as { state: PlatformState };
@@ -379,18 +433,6 @@ export default function App() {
     handleNavigate('wholesale');
   };
 
-  if (authLoading) {
-    return (
-      <div className="min-h-screen bg-[#FAF9F5] flex flex-col items-center justify-center gap-4 px-4">
-        <AgroLogo showSubtext />
-        <div className="inline-flex items-center gap-2 text-[13.5px] font-medium text-[#2D5A43]">
-          <Loader2 className="w-4 h-4 animate-spin text-[#143A28]" />
-          <span>Initializing your Agro Connect session...</span>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF9F5] text-[#1A241E]">
       <Navbar
@@ -407,7 +449,6 @@ export default function App() {
         onSignOut={() => {
           void signOutUser();
         }}
-        pendingApprovalsCount={pendingApprovalsCount}
       />
 
       <main className="flex-1">
@@ -429,6 +470,7 @@ export default function App() {
           activeView === 'organic') && (
           <AgriInputCatalogView
             vertical={activeView}
+            products={state.agriProducts}
             initialSearch={catalogSearchPreset}
             onAddToCart={handleAddToCart}
             onBulkInquiry={handleBulkInquiry}
@@ -499,11 +541,18 @@ export default function App() {
             submissions={state.ownerSubmissions}
             bookings={state.bookings}
             equipment={state.equipment}
+            agriProducts={state.agriProducts}
             cropCategories={state.cropCategories}
             onApproveSubmission={handleApproveSubmission}
             onUpdateBooking={handleUpdateBooking}
+            onCreateEquipment={handleCreateEquipment}
             onPatchEquipment={handlePatchEquipment}
+            onDeleteEquipment={handleDeleteEquipment}
+            onCreateProduct={handleCreateProduct}
+            onPatchProduct={handlePatchProduct}
+            onDeleteProduct={handleDeleteProduct}
             onAddCropCategory={handleAddCropCategory}
+            onReturnHome={() => handleNavigate('home')}
           />
         )}
       </main>
@@ -574,9 +623,6 @@ export default function App() {
               <button type="button" onClick={() => handleNavigate('contact')} className="hover:text-[#143A28] cursor-pointer">
                 Contact Us
               </button>
-              <button type="button" onClick={() => handleNavigate('admin')} className="hover:text-[#143A28] font-medium text-[#2D5A43] cursor-pointer">
-                Admin Verification Dashboard
-              </button>
             </div>
           </div>
         </div>
@@ -584,7 +630,18 @@ export default function App() {
         <div className="border-t border-[#EFECE4]">
           <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-[12px] text-[#6B7870]">
             <span>© 2026 Agro Connect · Farm Equipment Network · Siddipet, Telangana</span>
-            <span>Helpline: 1800-419-2026 · 6:30 AM – 8:30 PM IST</span>
+            <div className="flex items-center gap-4">
+              <span>Helpline: 1800-419-2026 · 6:30 AM – 8:30 PM IST</span>
+              <span aria-hidden="true" className="text-[#D4D0C5]">·</span>
+              <button
+                type="button"
+                data-testid="footer-admin-link"
+                onClick={() => handleNavigate('admin')}
+                className="text-[12px] text-[#7A8780] hover:text-[#143A28] cursor-pointer transition-colors"
+              >
+                Admin
+              </button>
+            </div>
           </div>
         </div>
       </footer>

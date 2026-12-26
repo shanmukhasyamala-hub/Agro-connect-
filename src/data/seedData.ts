@@ -1,5 +1,6 @@
 import type { MandalOption, PlatformState } from '../types/agro';
 import { calculateBookingCost } from '../utils/agroLogic';
+import { AGRI_PRODUCTS } from './agriCatalogData';
 
 export const HERO_IMAGE = '/src/assets/images/hero_tractor_field_1798126543931.jpg';
 export const IMG_MAHINDRA = '/src/assets/images/mahindra_red_tractor_1798126544845.jpg';
@@ -121,6 +122,7 @@ export function createInitialPlatformState(): PlatformState {
 
   return {
     cropCategories: [...ALL_CROP_CATEGORIES],
+    agriProducts: AGRI_PRODUCTS.map((p) => ({ ...p, crops: [...p.crops] })),
     equipment: [
       {
         id: 'eq-mahindra-575',
@@ -160,6 +162,7 @@ export function createInitialPlatformState(): PlatformState {
           'Well-maintained 47 HP utility tractor ideal for wet paddy puddling and dry cotton inter-cultivation. Serviced every 250 hours; includes paddy cage wheels and 6 ft rotavator on request.',
         registrationNo: 'TS-36-AG-4821',
         mapCoords: { x: 34, y: 42 },
+        geoCoords: { lat: 18.1325, lng: 78.814 },
         featured: true,
       },
       {
@@ -200,6 +203,7 @@ export function createInitialPlatformState(): PlatformState {
           'High-torque 52 HP Swaraj 855 FE fitted for heavy black cotton soils and deep summer ploughing. Experienced operator available for full-day or per-acre contracts.',
         registrationNo: 'TS-36-BE-9012',
         mapCoords: { x: 64, y: 31 },
+        geoCoords: { lat: 18.089, lng: 78.918 },
         featured: true,
       },
       {
@@ -240,6 +244,7 @@ export function createInitialPlatformState(): PlatformState {
           '2024 John Deere 5050D with dual PTO speeds, ideal for precision seed drilling, sugarcane ridging, and heavy rotary tillage across large plots.',
         registrationNo: 'TS-36-CF-1104',
         mapCoords: { x: 52, y: 66 },
+        geoCoords: { lat: 18.062, lng: 78.864 },
         featured: true,
       },
       {
@@ -280,6 +285,7 @@ export function createInitialPlatformState(): PlatformState {
           '4WD Kubota MU4501 configured with rear paddy reaper and straw recovery unit. Superior traction in damp post-harvest paddy basins with low grain shatter.',
         registrationNo: 'TS-36-DK-7729',
         mapCoords: { x: 76, y: 58 },
+        geoCoords: { lat: 18.114, lng: 78.902 },
         featured: true,
       },
       {
@@ -320,6 +326,7 @@ export function createInitialPlatformState(): PlatformState {
           'Freshly sharpened 42-blade Shaktiman Champion rotary tiller paired with 9-row zero-till seed drill. Hitch directly to any 40–55 HP tractor.',
         registrationNo: 'IMP-SD-2024-88',
         mapCoords: { x: 22, y: 55 },
+        geoCoords: { lat: 18.149, lng: 78.843 },
         featured: true,
       },
       {
@@ -360,6 +367,7 @@ export function createInitialPlatformState(): PlatformState {
           'Narrow-track 24 HP compact tractor with 400L PTO mist boom sprayer designed for mango orchards, cotton rows, and turmeric beds without crop trampling.',
         registrationNo: 'TS-36-EJ-3319',
         mapCoords: { x: 18, y: 27 },
+        geoCoords: { lat: 18.165, lng: 78.798 },
         featured: false,
       },
       {
@@ -400,6 +408,7 @@ export function createInitialPlatformState(): PlatformState {
           'Authorized dealer stock with 6-year Mahindra warranty, dual-acting power steering, and state farm mechanization subsidy paperwork assistance.',
         registrationNo: 'DEALER-NEW-585',
         mapCoords: { x: 48, y: 48 },
+        geoCoords: { lat: 18.1018, lng: 78.852 },
         featured: true,
       },
       {
@@ -440,6 +449,7 @@ export function createInitialPlatformState(): PlatformState {
           'Brand-new Shaktiman 6ft rotavator with heavy-duty boron steel blades and oil-bath side gear drive. Direct doorstep drop across Siddipet and Gajwel.',
         registrationNo: 'DEALER-IMP-604',
         mapCoords: { x: 68, y: 74 },
+        geoCoords: { lat: 17.852, lng: 78.681 },
         featured: true,
       },
       {
@@ -480,6 +490,7 @@ export function createInitialPlatformState(): PlatformState {
           '70-point inspected certified pre-owned Swaraj 744 FE with original rear tyres at 80% tread, clear Telangana RC transfer, and zero hypothecation.',
         registrationNo: 'TS-36-AX-2091',
         mapCoords: { x: 39, y: 55 },
+        geoCoords: { lat: 18.118, lng: 78.829 },
         featured: false,
       },
       {
@@ -520,6 +531,7 @@ export function createInitialPlatformState(): PlatformState {
           'Complete tractor and precision multi-crop seed-cum-fertilizer drill package offered directly by authorized Warangal dealer with on-farm calibration.',
         registrationNo: 'DEALER-JD-2025',
         mapCoords: { x: 82, y: 36 },
+        geoCoords: { lat: 17.928, lng: 79.894 },
         featured: false,
       },
     ],

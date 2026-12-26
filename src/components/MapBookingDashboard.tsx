@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import L from 'leaflet';
+import { Circle, MapContainer, Marker, TileLayer, useMap } from 'react-leaflet';
 import {
   CheckCircle2,
   Clock,
   IndianRupee,
-  MapPin,
   Star,
   Tractor,
   Navigation,
@@ -32,6 +33,80 @@ interface MapBookingDashboardProps {
 
 const MAP_FILTERS = ['All Tractors', 'Harvesters', 'Tillers', 'Rotavators', 'All Equipment'];
 
+const MANDAL_CENTERS: Record<string, [number, number]> = {
+  'Siddipet Mandal': [18.1018, 78.852],
+  'Gajwel Mandal': [17.852, 78.681],
+  'Narsampet Mandal': [17.928, 79.894],
+  'Huzurabad Mandal': [18.206, 79.401],
+  'All Mandals': [18.1018, 78.852],
+};
+
+function getItemLatLng(item: EquipmentItem): [number, number] {
+  if (item.geoCoords) {
+    return [item.geoCoords.lat, item.geoCoords.lng];
+  }
+  const base = MANDAL_CENTERS[item.mandal] || MANDAL_CENTERS['Siddipet Mandal'];
+  const latOffset = ((50 - item.mapCoords.y) / 100) * 0.14;
+  const lngOffset = ((item.mapCoords.x - 50) / 100) * 0.16;
+  return [base[0] + latOffset, base[1] + lngOffset];
+}
+
+function createCircularMachineryPin(item: EquipmentItem, isSelected: boolean): L.DivIcon {
+  const borderColor = item.ownerVerified ? '#D99B26' : '#E5E3DC';
+  const bgColor = isSelected ? '#143A28' : '#143A28';
+  const size = isSelected ? 46 : 40;
+  const ringShadow = isSelected
+    ? '0 0 0 5px rgba(217, 155, 38, 0.35), 0 6px 14px rgba(20, 58, 40, 0.32)'
+    : '0 3px 10px rgba(20, 58, 40, 0.25)';
+
+  return L.divIcon({
+    className: 'agro-leaflet-pin',
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    html: `
+      <div
+        role="button"
+        aria-label="${item.title} in ${item.village}"
+        style="
+          width:${size}px;
+          height:${size}px;
+          border-radius:9999px;
+          background:${bgColor};
+          border:3px solid ${borderColor};
+          color:#FFFFFF;
+          display:flex;
+          flex-direction:column;
+          align-items:center;
+          justify-content:center;
+          box-shadow:${ringShadow};
+          font-family:'JetBrains Mono',ui-monospace,monospace;
+          font-weight:700;
+          font-size:${isSelected ? '10.5px' : '9.5px'};
+          line-height:1.05;
+          transition:transform 150ms ease;
+          transform:${isSelected ? 'scale(1.08)' : 'scale(1)'};
+        "
+      >
+        <span style="font-size:8px;color:#D99B26;letter-spacing:0.02em;">${item.horsepower}HP</span>
+        <span>₹${item.dailyRate ?? 0}</span>
+      </div>
+    `,
+  });
+}
+
+const MapViewportController: React.FC<{
+  center: [number, number];
+  zoom: number;
+}> = ({ center, zoom }) => {
+  const map = useMap();
+
+  useEffect(() => {
+    map.flyTo(center, zoom, { duration: 0.55 });
+  }, [map, center, zoom]);
+
+  return null;
+};
+
 export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
   equipment,
   bookings,
@@ -49,7 +124,6 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId || null);
   const [busyBookingId, setBusyBookingId] = useState<string | null>(null);
 
-  // Rental machinery eligible for map booking
   const rentalEquipment = useMemo(
     () => equipment.filter((e) => e.mode === 'rent'),
     [equipment]
@@ -66,6 +140,12 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
 
   const activeSelected =
     visibleItems.find((i) => i.id === selectedId) || visibleItems[0] || null;
+
+  const mandalCenter = MANDAL_CENTERS[selectedMandal] || MANDAL_CENTERS['Siddipet Mandal'];
+  const activeCenter: [number, number] = activeSelected
+    ? getItemLatLng(activeSelected)
+    : mandalCenter;
+  const activeZoom = radiusKm === 5 ? 13 : radiusKm === 10 ? 12 : 11;
 
   const verifiedOwnerCount = useMemo(
     () => visibleItems.filter((i) => i.ownerVerified).length,
@@ -94,9 +174,6 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
     }
   };
 
-  // Radius ring scale inside 100x100 SVG map space
-  const ringRadius = radiusKm === 5 ? 20 : radiusKm === 10 ? 31 : 42;
-
   return (
     <div className="bg-[#FAF9F5] min-h-[calc(100vh-64px)]">
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
@@ -109,9 +186,9 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
           <div className="xl:col-span-5 bg-white border border-[#E5E3DC] rounded-[12px] p-5 flex items-center justify-between gap-4">
             <div className="min-w-0">
               <div className="flex items-center gap-2.5 flex-wrap">
-                <h1 className="text-[19px] font-bold text-[#143A28] truncate">
+                <h2 className="text-[19px] font-bold text-[#143A28] truncate">
                   {currentUser.name}
-                </h1>
+                </h2>
                 <VerifiedBadge
                   label={
                     currentUser.role === 'owner'
@@ -188,9 +265,9 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
           </div>
         </section>
 
-        {/* Two-Column Split Layout: 60% Interactive Map | 40% Synced Machinery & Requests */}
+        {/* Two-Column Split Layout: 60% Interactive Leaflet OSM Map | 40% Synced Machinery & Requests */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* LEFT COLUMN (60% -> 7 cols): Interactive Nearby Machinery Map */}
+          {/* LEFT COLUMN (60% -> 7 cols): Interactive OpenStreetMap Leaflet Map */}
           <section
             aria-label="Interactive nearby machinery map"
             className="lg:col-span-7 min-w-0 bg-white border border-[#E5E3DC] rounded-[12px] overflow-hidden"
@@ -235,137 +312,56 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
               </div>
             </div>
 
-            {/* Clean Light-Toned Stylized Mandal Topographic Map Canvas */}
+            {/* Live Leaflet + OpenStreetMap Canvas (scrollWheelZoom disabled for smooth page scroll) */}
             <div
-              className="relative h-[350px] md:h-[480px] lg:h-[520px] bg-[#F3F1E8] overflow-hidden select-none touch-pan-y"
+              className="relative h-[350px] md:h-[520px] bg-[#ECEAE2] overflow-hidden touch-pan-y"
               data-testid="interactive-mandal-map"
             >
-              {/* Vector Landscape Layer: Farmland Parcels, Irrigation Canals, Village Roads */}
-              <svg
-                viewBox="0 0 100 100"
-                preserveAspectRatio="none"
-                className="absolute inset-0 w-full h-full pointer-events-none"
-                aria-hidden="true"
+              <MapContainer
+                center={mandalCenter}
+                zoom={activeZoom}
+                scrollWheelZoom={false}
+                className="w-full h-full"
               >
-                {/* Soft agricultural plot blocks */}
-                <rect x="4" y="6" width="22" height="18" rx="1.5" fill="#ECE9DC" />
-                <rect x="30" y="8" width="26" height="16" rx="1.5" fill="#E8E7DB" />
-                <rect x="64" y="6" width="30" height="20" rx="1.5" fill="#ECEAE0" />
-                <rect x="6" y="30" width="20" height="26" rx="1.5" fill="#E7E9DF" />
-                <rect x="70" y="34" width="24" height="22" rx="1.5" fill="#ECE9DC" />
-                <rect x="10" y="64" width="26" height="24" rx="1.5" fill="#E9EBE0" />
-                <rect x="45" y="72" width="32" height="20" rx="1.5" fill="#ECE9DC" />
-
-                {/* Irrigation canal / river band */}
-                <path
-                  d="M0 78 C22 72, 36 58, 56 54 C74 50, 86 38, 100 28"
-                  stroke="#D3E2DA"
-                  strokeWidth="3.2"
-                  fill="none"
-                />
-                <path
-                  d="M0 78 C22 72, 36 58, 56 54 C74 50, 86 38, 100 28"
-                  stroke="#BDD4C8"
-                  strokeWidth="0.6"
-                  fill="none"
+                <TileLayer
+                  attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                  url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                 />
 
-                {/* Mandal road grid */}
-                <path
-                  d="M0 44 L100 48"
-                  stroke="#FFFFFF"
-                  strokeWidth="1.6"
-                  fill="none"
-                />
-                <path
-                  d="M48 0 L46 100"
-                  stroke="#FFFFFF"
-                  strokeWidth="1.6"
-                  fill="none"
-                />
-                <path
-                  d="M16 14 L84 86"
-                  stroke="#FAF9F5"
-                  strokeWidth="1.1"
-                  strokeDasharray="1.8 1.2"
-                  fill="none"
-                />
-                <path
-                  d="M20 82 Q48 48 80 18"
-                  stroke="#FFFFFF"
-                  strokeWidth="1.1"
-                  fill="none"
+                <MapViewportController center={activeCenter} zoom={activeZoom} />
+
+                <Circle
+                  center={mandalCenter}
+                  radius={radiusKm * 1000}
+                  pathOptions={{
+                    color: '#2D5A43',
+                    weight: 1.5,
+                    dashArray: '6 5',
+                    fillColor: '#143A28',
+                    fillOpacity: 0.06,
+                  }}
                 />
 
-                {/* Active search radius ring centered on Mandal Hub */}
-                <circle
-                  cx="48"
-                  cy="48"
-                  r={ringRadius}
-                  fill="#143A28"
-                  fillOpacity="0.045"
-                  stroke="#2D5A43"
-                  strokeOpacity="0.35"
-                  strokeWidth="0.45"
-                  strokeDasharray="1.5 1.2"
-                />
-              </svg>
+                {visibleItems.map((item) => {
+                  const isSelected = activeSelected?.id === item.id;
+                  const position = getItemLatLng(item);
+                  return (
+                    <Marker
+                      key={item.id}
+                      position={position}
+                      icon={createCircularMachineryPin(item, isSelected)}
+                      eventHandlers={{
+                        click: () => {
+                          setSelectedId(item.id);
+                          setRightTab('available');
+                        },
+                      }}
+                    />
+                  );
+                })}
+              </MapContainer>
 
-              {/* Static Village Reference Labels */}
-              <div className="pointer-events-none absolute inset-0 text-[10.5px] font-medium tracking-wide text-[#737F77]">
-                <span className="absolute left-[14%] top-[16%]">Pullur</span>
-                <span className="absolute left-[61%] top-[18%]">Nangnoor</span>
-                <span className="absolute left-[44%] top-[44%] text-[#143A28] font-semibold">
-                  {selectedMandal === 'All Mandals' ? 'Siddipet Center' : selectedMandal.replace(' Mandal', '')}
-                </span>
-                <span className="absolute left-[22%] top-[78%]">Ensanpally</span>
-                <span className="absolute left-[75%] top-[69%]">Ponnala</span>
-                <span className="absolute left-[50%] top-[78%]">Mittapally</span>
-              </div>
-
-              {/* Interactive Deep Forest Green Village Machinery Pins */}
-              {visibleItems.map((item) => {
-                const isSelected = activeSelected?.id === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedId(item.id);
-                      setRightTab('available');
-                    }}
-                    style={{
-                      left: `${item.mapCoords.x}%`,
-                      top: `${item.mapCoords.y}%`,
-                    }}
-                    aria-label={`${item.title} in ${item.village}, ${item.distanceKm.toFixed(1)} km away`}
-                    aria-pressed={isSelected}
-                    className={`absolute -translate-x-1/2 -translate-y-1/2 transition-transform cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#143A28] ${
-                      isSelected ? 'z-30 scale-110' : 'z-20 hover:scale-105'
-                    }`}
-                  >
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[12px] font-semibold border whitespace-nowrap ${
-                        isSelected
-                          ? 'bg-[#143A28] text-white border-[#143A28] ring-4 ring-[#143A28]/15'
-                          : 'bg-white text-[#143A28] border-[#143A28]/40 hover:border-[#143A28]'
-                      }`}
-                    >
-                      <MapPin
-                        className={`w-3.5 h-3.5 shrink-0 ${
-                          isSelected ? 'text-[#D99B26]' : 'text-[#143A28]'
-                        }`}
-                        aria-hidden="true"
-                      />
-                      <span className="font-mono tabular-nums">
-                        {formatINR(item.dailyRate ?? 0)}
-                      </span>
-                    </span>
-                  </button>
-                );
-              })}
-
-              {/* Floating Selected Pin Popup Card */}
+              {/* Floating Selected Pin Summary Card */}
               {activeSelected && (
                 <div
                   className="absolute left-3 right-3 sm:left-4 sm:right-auto sm:w-[340px] bottom-3 sm:bottom-4 z-30 bg-white border border-[#143A28]/25 rounded-[12px] p-2.5 sm:p-3.5 shadow-sm"
@@ -412,7 +408,7 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
               )}
 
               {visibleItems.length === 0 && (
-                <div className="absolute inset-0 flex items-center justify-center p-6">
+                <div className="absolute inset-0 z-30 flex items-center justify-center p-6 bg-[#FAF9F5]/75">
                   <div className="bg-white border border-[#E5E3DC] rounded-[12px] p-5 text-center max-w-xs">
                     <p className="text-[14px] font-semibold text-[#143A28]">
                       No machinery within {radiusKm} km
@@ -442,7 +438,7 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
                 machinery owners found in {mandalLabel}
               </span>
               <span className="text-[12px] text-[#55635B] hidden sm:inline">
-                Click any pin to sync with tractor list
+                OpenStreetMap · Tap any gold-ring pin to sync
               </span>
             </div>
           </section>
@@ -523,7 +519,7 @@ export const MapBookingDashboard: React.FC<MapBookingDashboardProps> = ({
                                   {item.horsepower} HP · {item.village} ({item.distanceKm.toFixed(1)} km)
                                 </p>
                               </button>
-                              <span className="text-[11.5px] font-semibold text-[#2D5A43] shrink-0">
+                              <span className="text-[11.5px] font-semibold text-[#2D5A43] bg-[#EDF5F0] border border-[#C8DED0] px-2 py-0.5 rounded-md shrink-0">
                                 {item.availability}
                               </span>
                             </div>

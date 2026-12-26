@@ -15,6 +15,7 @@ import { ResilientImage, VerifiedBadge } from './AgroLogo';
 
 interface AgriInputCatalogViewProps {
   vertical: AgriProductVertical;
+  products?: AgriProduct[];
   initialSearch?: string;
   onAddToCart: (product: AgriProduct) => void;
   onBulkInquiry: (product: AgriProduct) => void;
@@ -74,6 +75,7 @@ const VERTICAL_TABS: { id: AgriProductVertical; label: string }[] = [
 
 export const AgriInputCatalogView: React.FC<AgriInputCatalogViewProps> = ({
   vertical,
+  products = AGRI_PRODUCTS,
   initialSearch = '',
   onAddToCart,
   onBulkInquiry,
@@ -94,13 +96,13 @@ export const AgriInputCatalogView: React.FC<AgriInputCatalogViewProps> = ({
 
   const filteredProducts = useMemo(
     () =>
-      filterAgriProducts(AGRI_PRODUCTS, {
+      filterAgriProducts(products, {
         vertical,
         query,
         crop: cropFilter,
         subCategory: subFilter,
       }),
-    [vertical, query, cropFilter, subFilter]
+    [products, vertical, query, cropFilter, subFilter]
   );
 
   const handleAdd = (product: AgriProduct) => {

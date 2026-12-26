@@ -1,5 +1,7 @@
 import type { AgriProduct, FarmerServiceItem } from '../types/agro';
-import { HERO_IMAGE, IMG_MAHINDRA } from './seedData';
+
+const HERO_IMAGE = '/src/assets/images/hero_tractor_field_1798126543931.jpg';
+const IMG_MAHINDRA = '/src/assets/images/mahindra_red_tractor_1798126544845.jpg';
 
 export const IMG_SEEDS = '/src/assets/images/agri_seeds_pack_1798127840222.jpg';
 export const IMG_FERTILIZER = '/src/assets/images/agri_fertilizer_granules_1798127838277.jpg';

@@ -31,6 +31,7 @@ import type { UserIntent, UserProfile } from '../types/agro';
 import { resolveIntentRoute } from '../utils/agroLogic';
 import {
   formatIndianE164Phone,
+  isAuthorizedAdminEmail,
   mapFirebaseAuthError,
   mapIntentToRoleLabel,
   mapRoleLabelToIntent,
@@ -118,6 +119,7 @@ function buildUserProfileFromFirebase(
 export interface AuthContextValue {
   firebaseUser: FirebaseUser | null;
   profile: UserProfile | null;
+  isAdmin: boolean;
   authLoading: boolean;
   isFirebaseConfigured: boolean;
   missingFirebaseEnvKeys: string[];
@@ -126,6 +128,7 @@ export interface AuthContextValue {
   setPendingIntent: (intent: UserIntent) => void;
   signInWithGoogle: (intent: UserIntent) => Promise<UserProfile>;
   signInWithEmail: (email: string, password: string, intent: UserIntent) => Promise<UserProfile>;
+  signInAdminWithEmail: (email: string, password: string) => Promise<void>;
   signUpWithEmail: (
     displayName: string,
     email: string,
@@ -231,7 +234,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return;
     }
 
+    let settled = false;
+    const safetyTimer = window.setTimeout(() => {
+      if (!settled) {
+        setAuthLoading(false);
+      }
+    }, 1500);
+
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      settled = true;
+      window.clearTimeout(safetyTimer);
       setFirebaseUser(user);
       if (!user) {
         setProfile(null);
@@ -267,6 +279,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
 
     return () => {
+      window.clearTimeout(safetyTimer);
       unsubscribe();
       resetRecaptcha();
     };
@@ -309,6 +322,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     },
     [persistUserToFirestore, setPendingIntent]
+  );
+
+  // 2a-admin. Admin-only Firebase Email & Password Sign-In (no hardcoded passwords)
+  const signInAdminWithEmail = useCallback(
+    async (email: string, password: string): Promise<void> => {
+      const firebaseAuth = ensureConfiguredAuth();
+      const trimmedEmail = email.trim();
+      try {
+        const result = await signInWithEmailAndPassword(firebaseAuth, trimmedEmail, password);
+        if (!isAuthorizedAdminEmail(result.user.email)) {
+          throw new Error(
+            'Access denied: this Firebase account does not have Agro Connect administrator permissions.'
+          );
+        }
+      } catch (err) {
+        if (err instanceof Error && err.message.startsWith('Access denied:')) {
+          throw err;
+        }
+        throw new Error(mapFirebaseAuthError(err));
+      }
+    },
+    []
   );
 
   // 2b. Email & Password Create Account
@@ -412,11 +447,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setProfile(null);
   }, [resetRecaptcha]);
 
+  const isAdmin = isAuthorizedAdminEmail(firebaseUser?.email);
+
   return (
     <AuthContext.Provider
       value={{
         firebaseUser,
         profile,
+        isAdmin,
         authLoading,
         isFirebaseConfigured,
         missingFirebaseEnvKeys,
@@ -425,6 +463,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setPendingIntent,
         signInWithGoogle,
         signInWithEmail,
+        signInAdminWithEmail,
         signUpWithEmail,
         sendPasswordReset,
         sendPhoneOtp,
