@@ -3,6 +3,7 @@ import {
   ChevronDown,
   LayoutDashboard,
   Loader2,
+  Lock,
   MapPin,
   Menu,
   ShoppingBag,
@@ -10,6 +11,7 @@ import {
   FlaskConical,
   ShieldAlert,
   Leaf,
+  Store,
   User,
   X,
   LogOut,
@@ -110,7 +112,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     };
   }, []);
 
-  // Automatically close mobile drawer and menus whenever the active route changes (including browser Back)
+  // Automatically close mobile drawer and dropdowns whenever the active route changes
   useEffect(() => {
     setMobileMenuOpen(false);
     setProductsOpen(false);
@@ -120,7 +122,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const isProductsActive = PRODUCT_VIEWS.includes(activeView);
 
   const navLinkClass = (active: boolean) =>
-    `px-2 py-1.5 rounded-md text-[12.5px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+    `px-2 py-1.5 rounded-md text-[13px] font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
       active
         ? 'text-[#143A28] bg-[#EFECE3] font-semibold'
         : 'text-[#3A4740] hover:text-[#143A28] hover:bg-[#F5F3EC]'
@@ -140,7 +142,72 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="sticky top-0 z-50 bg-[#FAF9F5]/95 backdrop-blur-sm border-b border-[#E5E3DC]">
-      <div className="max-w-[1440px] mx-auto px-4 lg:px-6 h-16 flex items-center justify-between gap-3">
+      {/* Top Utility Strip (Desktop >= md): Location Selector, Become a Dealer, and Admin Login — keeps main nav spacious & collision-free */}
+      <div className="hidden md:block bg-[#F3F1E8] border-b border-[#E5E3DC]">
+        <div className="max-w-[1440px] mx-auto px-4 lg:px-6 h-10 flex items-center justify-between gap-4 text-[12px]">
+          <div className="flex items-center gap-3 min-w-0">
+            <label
+              data-testid="desktop-mandal-selector"
+              className="inline-flex items-center gap-1.5 px-2.5 h-7 rounded-md border border-[#DDD9CE] bg-white text-[#1A241E] shrink-0"
+            >
+              <MapPin className="w-3.5 h-3.5 text-[#2D5A43] shrink-0" aria-hidden="true" />
+              <span className="text-[#55635B] font-medium">Mandal:</span>
+              <select
+                aria-label="Select Village or Mandal"
+                value={selectedMandal}
+                onChange={(e) => onSelectMandal(e.target.value)}
+                className="bg-transparent text-[12px] font-semibold text-[#143A28] focus:outline-none cursor-pointer pr-1"
+              >
+                <option value="All Mandals">All Mandals</option>
+                {MANDALS.map((m) => (
+                  <option key={m.id} value={m.name}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <span className="hidden lg:inline text-[#55635B] truncate">
+              Verified Farm Machinery &amp; Genuine Agri-Inputs · Helpline 1800-419-2026
+            </span>
+          </div>
+
+          <div className="flex items-center gap-4 shrink-0">
+            <button
+              type="button"
+              onClick={() => go('become-dealer')}
+              className={`inline-flex items-center gap-1.5 font-medium whitespace-nowrap cursor-pointer transition-colors ${
+                activeView === 'become-dealer'
+                  ? 'text-[#143A28] font-semibold underline underline-offset-4'
+                  : 'text-[#3A4740] hover:text-[#143A28]'
+              }`}
+            >
+              <Store className="w-3.5 h-3.5 text-[#2D5A43]" aria-hidden="true" />
+              Become a Dealer / Owner
+            </button>
+
+            <span aria-hidden="true" className="text-[#CFCBC0]">
+              |
+            </span>
+
+            <button
+              type="button"
+              data-testid="navbar-admin-link"
+              onClick={() => go('admin')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[12px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+                activeView === 'admin'
+                  ? 'bg-[#143A28] text-white border-[#143A28]'
+                  : 'bg-white text-[#143A28] border-[#D8D4C8] hover:border-[#143A28]'
+              }`}
+            >
+              <Lock className="w-3 h-3 text-[#D99B26]" aria-hidden="true" />
+              Admin Login
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Main Navigation Row: Logo (Left) | 7 Primary Links (Center) | Cart & Sign In (Right) */}
+      <div className="max-w-[1440px] mx-auto px-4 lg:px-6 h-16 flex items-center justify-between gap-4">
         {/* Left: Agro Connect Brand Logo */}
         <button
           type="button"
@@ -151,17 +218,22 @@ export const Navbar: React.FC<NavbarProps> = ({
           <AgroLogo compact />
         </button>
 
-        {/* Center: Primary Navigation Links (Desktop >= xl) */}
+        {/* Center: Primary Navigation Links (Desktop >= xl, spacious gap-x-4 xl:gap-x-5 2xl:gap-x-6) */}
         <nav
           aria-label="Primary navigation"
-          className="hidden xl:flex items-center gap-1 min-w-0"
+          data-testid="desktop-primary-nav"
+          className="hidden xl:flex items-center justify-center gap-x-4 2xl:gap-x-6 min-w-0"
         >
-          <button type="button" onClick={() => go('home')} className={navLinkClass(activeView === 'home')}>
+          <button
+            type="button"
+            onClick={() => go('home')}
+            className={navLinkClass(activeView === 'home')}
+          >
             Home
           </button>
 
           {/* Products Mega-Dropdown */}
-          <div className="relative" ref={productsRef}>
+          <div className="relative shrink-0" ref={productsRef}>
             <button
               type="button"
               onClick={() => setProductsOpen((o) => !o)}
@@ -252,14 +324,6 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           <button
             type="button"
-            onClick={() => go('become-dealer')}
-            className={navLinkClass(activeView === 'become-dealer')}
-          >
-            Become a Dealer
-          </button>
-
-          <button
-            type="button"
             onClick={() => go('about')}
             className={navLinkClass(activeView === 'about')}
           >
@@ -275,37 +339,18 @@ export const Navbar: React.FC<NavbarProps> = ({
           </button>
         </nav>
 
-        {/* Right: Location Selector, Cart Icon, Sign In / Account */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {/* Mandal Location Selector */}
-          <label className="hidden md:inline-flex items-center gap-1.5 px-2.5 h-9 rounded-lg border border-[#E5E3DC] bg-white text-[12.5px] text-[#1A241E] shrink-0">
-            <MapPin className="w-3.5 h-3.5 text-[#2D5A43] shrink-0" aria-hidden="true" />
-            <span className="sr-only">Select Village or Mandal</span>
-            <select
-              aria-label="Select Village or Mandal"
-              value={selectedMandal}
-              onChange={(e) => onSelectMandal(e.target.value)}
-              className="bg-transparent text-[12.5px] font-medium text-[#143A28] focus:outline-none cursor-pointer pr-1 max-w-[126px] truncate"
-            >
-              <option value="All Mandals">All Mandals</option>
-              {MANDALS.map((m) => (
-                <option key={m.id} value={m.name}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
+        {/* Right: Cart Icon, Sign In / Account, and Mobile Menu Trigger */}
+        <div className="flex items-center gap-2 shrink-0">
           {/* Cart Button */}
           <button
             type="button"
             onClick={onOpenCart}
             aria-label={`Shopping cart with ${cartCount} items`}
             data-testid="nav-cart-btn"
-            className="relative h-9 px-2 sm:px-2.5 rounded-lg border border-[#E5E3DC] bg-white hover:border-[#143A28] text-[#143A28] inline-flex items-center gap-1 sm:gap-1.5 cursor-pointer shrink-0"
+            className="relative h-9 px-2.5 rounded-lg border border-[#E5E3DC] bg-white hover:border-[#143A28] text-[#143A28] inline-flex items-center gap-1.5 cursor-pointer shrink-0"
           >
             <ShoppingBag className="w-4 h-4" aria-hidden="true" />
-            <span className="text-[12px] sm:text-[12.5px] font-semibold font-mono tabular-nums">
+            <span className="text-[12.5px] font-semibold font-mono tabular-nums">
               {cartCount}
             </span>
           </button>
@@ -413,7 +458,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
           )}
 
-          {/* Mobile Menu Trigger (< xl) */}
+          {/* Mobile & Tablet Menu Trigger (< xl) */}
           <button
             type="button"
             data-testid="mobile-menu-trigger"
@@ -422,7 +467,11 @@ export const Navbar: React.FC<NavbarProps> = ({
             aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
             className="xl:hidden min-h-[44px] min-w-[44px] h-11 w-11 sm:h-9 sm:w-9 sm:min-h-[36px] sm:min-w-[36px] rounded-lg border border-[#E5E3DC] bg-white text-[#143A28] flex items-center justify-center cursor-pointer shrink-0 pointer-events-auto"
           >
-            {mobileMenuOpen ? <X className="w-5 h-5 sm:w-4 sm:h-4" /> : <Menu className="w-5 h-5 sm:w-4 sm:h-4" />}
+            {mobileMenuOpen ? (
+              <X className="w-5 h-5 sm:w-4 sm:h-4" />
+            ) : (
+              <Menu className="w-5 h-5 sm:w-4 sm:h-4" />
+            )}
           </button>
         </div>
       </div>
@@ -431,7 +480,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       {mobileMenuOpen && (
         <>
           <div
-            className="xl:hidden fixed inset-0 top-16 z-40 bg-[#143A28]/25"
+            className="xl:hidden fixed inset-0 top-16 md:top-[104px] z-40 bg-[#143A28]/25"
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
@@ -497,7 +546,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     ['equipment', 'Agriculture Equipment'],
                     ['services', 'Farmer Services'],
                     ['wholesale', 'Wholesale & Distribution'],
-                    ['become-dealer', 'Become a Dealer'],
+                    ['become-dealer', 'Become a Dealer / Owner'],
                     ['about', 'About Us'],
                     ['contact', 'Contact Us'],
                   ] as const
@@ -516,6 +565,26 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {label}
                   </button>
                 ))}
+              </div>
+
+              {/* Clearly Visible Admin Login Button in Mobile Menu */}
+              <div className="pt-3 border-t border-[#EFECE4]">
+                <button
+                  type="button"
+                  data-testid="mobile-nav-admin"
+                  onClick={() => go('admin')}
+                  className={`w-full px-3.5 min-h-[44px] flex items-center justify-between rounded-lg border text-[14px] font-semibold cursor-pointer pointer-events-auto ${
+                    activeView === 'admin'
+                      ? 'bg-[#143A28] text-white border-[#143A28]'
+                      : 'bg-[#FAF9F5] text-[#143A28] border-[#D8D4C8] hover:border-[#143A28]'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-[#D99B26]" aria-hidden="true" />
+                    Admin Login
+                  </span>
+                  <span className="text-[11.5px] font-medium opacity-75">Operations</span>
+                </button>
               </div>
             </div>
           </div>

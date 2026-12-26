@@ -637,9 +637,9 @@ export default function App() {
                 type="button"
                 data-testid="footer-admin-link"
                 onClick={() => handleNavigate('admin')}
-                className="text-[12px] text-[#7A8780] hover:text-[#143A28] cursor-pointer transition-colors"
+                className="text-[12px] font-semibold text-[#2D5A43] hover:text-[#143A28] underline underline-offset-2 cursor-pointer transition-colors"
               >
-                Admin
+                Admin Login
               </button>
             </div>
           </div>
