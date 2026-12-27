@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { CheckCircle2, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, X } from 'lucide-react';
 import { AgroLogo } from './components/AgroLogo';
 import { Navbar } from './components/Navbar';
 import { HomeView } from './components/HomeView';
@@ -53,6 +53,7 @@ export default function App() {
     placeOrder,
     bookService,
     submitWholesaleQuote,
+    submitWholesaleOffer,
     submitContact,
     createProduct,
     updateProduct,
@@ -60,6 +61,9 @@ export default function App() {
     createEquipment,
     updateEquipment,
     deleteEquipment,
+    createService,
+    updateService,
+    deleteService,
     createSeller,
     updateSeller,
     deleteSeller,
@@ -74,6 +78,7 @@ export default function App() {
   const [equipmentModePreset, setEquipmentModePreset] = useState<'rent' | 'buy'>('rent');
   const [dealerTrackPreset, setDealerTrackPreset] = useState<'owner' | 'dealer' | 'farmer'>('owner');
   const [wholesaleInterestPreset, setWholesaleInterestPreset] = useState<string>('');
+  const [wholesaleFocusSupply, setWholesaleFocusSupply] = useState<boolean>(false);
 
   // Auth Modal & Cart State
   const [authModalOpen, setAuthModalOpen] = useState<boolean>(false);
@@ -102,7 +107,8 @@ export default function App() {
   const canEditInline = canShowInlineAdminControls(firebaseUser?.email, adminEditMode);
   const pendingAdminApprovalsCount =
     state.ownerSubmissions.filter((s) => s.status === 'pending').length +
-    state.sellers.filter((s) => s.status === 'pending').length;
+    state.sellers.filter((s) => s.status === 'pending').length +
+    state.wholesaleOffers.filter((o) => o.status === 'pending').length;
 
   // Sync browser History API (popstate) so hardware/browser Back returns to prior in-app view
   useEffect(() => {
@@ -140,11 +146,17 @@ export default function App() {
   const handleNavigate = useCallback(
     (
       view: AppView,
-      opts?: { search?: string; equipmentMode?: 'rent' | 'buy'; dealerTrack?: 'owner' | 'dealer' | 'farmer' }
+      opts?: {
+        search?: string;
+        equipmentMode?: 'rent' | 'buy';
+        dealerTrack?: 'owner' | 'dealer' | 'farmer';
+        focusSupply?: boolean;
+      }
     ) => {
       setCatalogSearchPreset(opts?.search ?? '');
       if (opts?.equipmentMode) setEquipmentModePreset(opts.equipmentMode);
       if (opts?.dealerTrack) setDealerTrackPreset(opts.dealerTrack);
+      setWholesaleFocusSupply(Boolean(opts?.focusSupply));
       setActiveView(view);
 
       if (typeof window !== 'undefined') {
@@ -231,6 +243,7 @@ export default function App() {
           void signOutUser();
         }}
         isAuthorizedAdmin={isAuthorizedAdmin}
+        contactInfo={state.siteContent.contactInfo}
       />
 
       <main className={`flex-1 ${isAuthorizedAdmin ? 'pb-20' : ''}`}>
@@ -298,9 +311,13 @@ export default function App() {
 
         {activeView === 'services' && (
           <FarmerServicesView
+            services={state.farmerServices}
             serviceRequests={state.serviceRequests}
             currentUser={signedInUser}
             selectedMandal={selectedMandal}
+            canEditInline={canEditInline}
+            onInlineEdit={setInlineEditTarget}
+            onInlineDeleteService={deleteService}
             onBookService={bookService}
           />
         )}
@@ -308,10 +325,16 @@ export default function App() {
         {activeView === 'wholesale' && (
           <WholesaleView
             quotes={state.wholesaleQuotes}
+            wholesaleOffers={state.wholesaleOffers}
+            siteContent={state.siteContent}
             currentUser={signedInUser}
             selectedMandal={selectedMandal}
             prefilledInterest={wholesaleInterestPreset}
+            focusSupplySection={wholesaleFocusSupply}
+            canEditInline={canEditInline}
+            onInlineEdit={setInlineEditTarget}
             onSubmitQuote={submitWholesaleQuote}
+            onSubmitWholesaleOffer={submitWholesaleOffer}
           />
         )}
 
@@ -325,12 +348,22 @@ export default function App() {
           />
         )}
 
-        {activeView === 'about' && <AboutUsView onNavigate={handleNavigate} />}
+        {activeView === 'about' && (
+          <AboutUsView
+            siteContent={state.siteContent}
+            canEditInline={canEditInline}
+            onInlineEdit={setInlineEditTarget}
+            onNavigate={handleNavigate}
+          />
+        )}
 
         {activeView === 'contact' && (
           <ContactUsView
             currentUser={signedInUser}
             selectedMandal={selectedMandal}
+            siteContent={state.siteContent}
+            canEditInline={canEditInline}
+            onInlineEdit={setInlineEditTarget}
             onSubmitInquiry={submitContact}
           />
         )}
@@ -419,9 +452,14 @@ export default function App() {
         <div className="border-t border-[#EFECE4]">
           <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-[12px] text-[#6B7870]">
             <span>© 2026 Agro Connect · Farm Equipment Network · Siddipet, Telangana</span>
-            <div className="flex items-center gap-4">
-              <span>Helpline: 1800-419-2026 · 6:30 AM – 8:30 PM IST</span>
-              <span aria-hidden="true" className="text-[#D4D0C5]">·</span>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <span data-testid="footer-contact-line">
+                Support: {state.siteContent.contactInfo.supportEmail} ·{' '}
+                {state.siteContent.contactInfo.helpdeskHours}
+              </span>
+              <span aria-hidden="true" className="text-[#D4D0C5]">
+                ·
+              </span>
               <button
                 type="button"
                 data-testid="footer-admin-link"
@@ -508,6 +546,14 @@ export default function App() {
             }
           }}
           onDeleteEquipment={deleteEquipment}
+          onSaveService={async (existing, data) => {
+            if (existing) {
+              await updateService(existing.id, data);
+            } else {
+              await createService(data);
+            }
+          }}
+          onDeleteService={deleteService}
           onSaveSeller={async (existing, data) => {
             if (existing) {
               await updateSeller(existing.id, data);
@@ -535,23 +581,29 @@ export default function App() {
         />
       )}
 
-      {/* Global Crisp Live-Update Toast Notification */}
+      {/* Global Crisp Live-Update & Firebase Sync Toast Notification */}
       {toast && (
         <div
-          role="status"
+          role={toast.variant === 'error' ? 'alert' : 'status'}
           aria-live="polite"
           data-testid="global-toast"
-          className={`fixed right-5 z-[80] bg-[#143A28] text-white border border-[#2D5A43] rounded-[10px] px-4 py-3 flex items-center gap-2.5 max-w-sm shadow-sm ${
-            isAuthorizedAdmin ? 'bottom-20' : 'bottom-5'
-          }`}
+          className={`fixed right-5 z-[80] text-white border rounded-[10px] px-4 py-3 flex items-center gap-2.5 max-w-md shadow-sm ${
+            toast.variant === 'error'
+              ? 'bg-[#9B2C2C] border-[#7A2020]'
+              : 'bg-[#143A28] border-[#2D5A43]'
+          } ${isAuthorizedAdmin ? 'bottom-20' : 'bottom-5'}`}
         >
-          <CheckCircle2 className="w-4 h-4 text-[#D99B26] shrink-0" aria-hidden="true" />
-          <span className="text-[13px] font-medium">{toast.message}</span>
+          {toast.variant === 'error' ? (
+            <AlertCircle className="w-4 h-4 text-[#FFE4E4] shrink-0" aria-hidden="true" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-[#D99B26] shrink-0" aria-hidden="true" />
+          )}
+          <span className="text-[13px] font-medium leading-snug">{toast.message}</span>
           <button
             type="button"
             onClick={dismissToast}
             aria-label="Dismiss notification"
-            className="ml-1 text-[#B7C9BE] hover:text-white cursor-pointer"
+            className="ml-1 text-white/75 hover:text-white cursor-pointer shrink-0"
           >
             <X className="w-3.5 h-3.5" />
           </button>

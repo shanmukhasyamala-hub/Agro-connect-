@@ -154,7 +154,7 @@ export function getSellerOffersForProduct(
         businessType: 'Authorized Dealer',
         village: primary.village,
         mandal: primary.mandal,
-        phone: '+91 1800-419-2026',
+        phone: 'saivardhan0016@gmail.com',
         verified: primary.verified,
         price: product.price,
         inStock: product.inStock,

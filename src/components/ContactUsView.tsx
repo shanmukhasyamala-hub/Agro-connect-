@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -7,12 +7,18 @@ import {
   MessageSquare,
   Phone,
 } from 'lucide-react';
-import type { ContactInquiryRecord, UserProfile } from '../types/agro';
+import type { ContactInquiryRecord, SiteContent, UserProfile } from '../types/agro';
 import { MANDALS } from '../data/seedData';
+import { normalizeDisplayName } from '../utils/adminEditLogic';
+import { InlineSectionEditButton } from './InlineAdminControls';
+import type { AdminEditTarget } from './AdminEditModal';
 
 interface ContactUsViewProps {
   currentUser: UserProfile | null;
   selectedMandal: string;
+  siteContent: SiteContent;
+  canEditInline?: boolean;
+  onInlineEdit?: (target: AdminEditTarget) => void;
   onSubmitInquiry: (payload: {
     name: string;
     phone: string;
@@ -26,9 +32,14 @@ interface ContactUsViewProps {
 export const ContactUsView: React.FC<ContactUsViewProps> = ({
   currentUser,
   selectedMandal,
+  siteContent,
+  canEditInline = false,
+  onInlineEdit,
   onSubmitInquiry,
 }) => {
-  const [name, setName] = useState(currentUser?.name || '');
+  const contact = siteContent.contactInfo;
+
+  const [name, setName] = useState(() => normalizeDisplayName(currentUser?.name));
   const [phone, setPhone] = useState(currentUser?.phone || '');
   const [email, setEmail] = useState(currentUser?.email || '');
   const [mandal, setMandal] = useState(
@@ -39,6 +50,21 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [submitted, setSubmitted] = useState<ContactInquiryRecord | null>(null);
+
+  // Sync user's actual clean display name & contact details when auth resolves
+  useEffect(() => {
+    if (!currentUser) return;
+    const cleanName = normalizeDisplayName(currentUser.name);
+    if (cleanName) {
+      setName((prev) => (prev.trim() ? prev : cleanName));
+    }
+    if (currentUser.email) {
+      setEmail((prev) => (prev.trim() ? prev : currentUser.email || ''));
+    }
+    if (currentUser.phone && currentUser.phone !== '+91 98480 00000') {
+      setPhone((prev) => (prev.trim() ? prev : currentUser.phone));
+    }
+  }, [currentUser]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,8 +85,12 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
       });
       setSubmitted(record);
       setMessage('');
-    } catch {
-      setError('Unable to send inquiry right now. Please try again.');
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Unable to send inquiry right now. Please try again.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -69,16 +99,23 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
   return (
     <div className="bg-[#FAF9F5] min-h-[calc(100vh-64px)] py-10">
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-        <div className="pb-6 border-b border-[#E5E3DC] max-w-2xl">
-          <span className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#2D5A43]">
-            Farmer &amp; Partner Support
-          </span>
-          <h1 className="mt-1 text-[28px] sm:text-[34px] font-bold text-[#143A28] tracking-[-0.02em]">
-            Contact Agro Connect
-          </h1>
-          <p className="mt-1.5 text-[15px] text-[#45534B]">
-            Reach our Siddipet headquarters or mandal field coordinators for rental booking help, RC verification status, agri-input orders, or dealership onboarding.
-          </p>
+        <div className="pb-6 border-b border-[#E5E3DC] flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div className="max-w-2xl">
+            <span className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#2D5A43]">
+              {contact.eyebrow}
+            </span>
+            <h1 className="mt-1 text-[28px] sm:text-[34px] font-bold text-[#143A28] tracking-[-0.02em]">
+              {contact.headline}
+            </h1>
+            <p className="mt-1.5 text-[15px] text-[#45534B]">{contact.subtext}</p>
+          </div>
+          {canEditInline && onInlineEdit && (
+            <InlineSectionEditButton
+              label="Edit Contact Details"
+              testId="inline-edit-contact-header"
+              onClick={() => onInlineEdit({ kind: 'section', section: 'contactInfo' })}
+            />
+          )}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -88,7 +125,7 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
               Send Us a Message
             </h2>
             <p className="text-[13.5px] text-[#55635B] mb-5">
-              Our Telugu &amp; English farmer desk calls back within 2 hours during operating hours.
+              Our Telugu, Hindi &amp; English farmer desk responds promptly during operating hours.
             </p>
 
             {submitted ? (
@@ -111,20 +148,27 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label htmlFor="cnt-name" className="block text-[12.5px] font-semibold text-[#143A28] mb-1">
+                    <label
+                      htmlFor="cnt-name"
+                      className="block text-[12.5px] font-semibold text-[#143A28] mb-1"
+                    >
                       Full Name
                     </label>
                     <input
                       id="cnt-name"
+                      data-testid="contact-full-name"
                       type="text"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="e.g. K. Mallesham"
+                      placeholder="Enter your full name"
                       className="w-full px-3.5 py-2.5 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
                     />
                   </div>
                   <div>
-                    <label htmlFor="cnt-phone" className="block text-[12.5px] font-semibold text-[#143A28] mb-1">
+                    <label
+                      htmlFor="cnt-phone"
+                      className="block text-[12.5px] font-semibold text-[#143A28] mb-1"
+                    >
                       Phone / WhatsApp Number
                     </label>
                     <input
@@ -132,12 +176,15 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
                       type="tel"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="+91 98480 12345"
+                      placeholder="Enter 10-digit mobile number"
                       className="w-full px-3.5 py-2.5 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] font-mono text-[13.5px]"
                     />
                   </div>
                   <div>
-                    <label htmlFor="cnt-email" className="block text-[12.5px] font-semibold text-[#143A28] mb-1">
+                    <label
+                      htmlFor="cnt-email"
+                      className="block text-[12.5px] font-semibold text-[#143A28] mb-1"
+                    >
                       Email Address (optional)
                     </label>
                     <input
@@ -145,12 +192,15 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
                       type="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="farmer@village.in"
+                      placeholder="you@example.com"
                       className="w-full px-3.5 py-2.5 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
                     />
                   </div>
                   <div>
-                    <label htmlFor="cnt-mandal" className="block text-[12.5px] font-semibold text-[#143A28] mb-1">
+                    <label
+                      htmlFor="cnt-mandal"
+                      className="block text-[12.5px] font-semibold text-[#143A28] mb-1"
+                    >
                       Village / Mandal
                     </label>
                     <select
@@ -169,7 +219,10 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
                 </div>
 
                 <div>
-                  <label htmlFor="cnt-topic" className="block text-[12.5px] font-semibold text-[#143A28] mb-1">
+                  <label
+                    htmlFor="cnt-topic"
+                    className="block text-[12.5px] font-semibold text-[#143A28] mb-1"
+                  >
                     Inquiry Topic
                   </label>
                   <select
@@ -180,14 +233,26 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
                   >
                     <option value="Equipment Rental Support">Equipment Rental Support</option>
                     <option value="Seeds & Agri-Input Order">Seeds &amp; Agri-Input Order</option>
-                    <option value="Tractor Owner RC Verification">Tractor Owner RC Verification</option>
-                    <option value="Wholesale & Dealer Partnership">Wholesale &amp; Dealer Partnership</option>
-                    <option value="Drone Spraying / Soil Testing">Drone Spraying / Soil Testing</option>
+                    <option value="Tractor Owner RC Verification">
+                      Tractor Owner RC Verification
+                    </option>
+                    <option value="Wholesale & Dealer Partnership">
+                      Wholesale &amp; Dealer Partnership
+                    </option>
+                    <option value="Wholesale Supply to Agro Connect">
+                      Wholesale Supply to Agro Connect
+                    </option>
+                    <option value="Drone Spraying / Soil Testing">
+                      Drone Spraying / Soil Testing
+                    </option>
                   </select>
                 </div>
 
                 <div>
-                  <label htmlFor="cnt-msg" className="block text-[12.5px] font-semibold text-[#143A28] mb-1">
+                  <label
+                    htmlFor="cnt-msg"
+                    className="block text-[12.5px] font-semibold text-[#143A28] mb-1"
+                  >
                     Message
                   </label>
                   <textarea
@@ -201,7 +266,10 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
                 </div>
 
                 {error && (
-                  <p role="alert" className="text-[12.5px] text-[#9B2C2C] bg-[#FDF2F2] border border-[#F5C6C6] rounded-lg px-3 py-2">
+                  <p
+                    role="alert"
+                    className="text-[12.5px] text-[#9B2C2C] bg-[#FDF2F2] border border-[#F5C6C6] rounded-lg px-3 py-2"
+                  >
                     {error}
                   </p>
                 )}
@@ -217,17 +285,32 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
             )}
           </div>
 
-          {/* Right: Direct Helplines & Siddipet HQ Location Card */}
+          {/* Right: Direct Support Channels & Operations HQ Card (Editable in Admin Edit Mode) */}
           <div className="lg:col-span-5 space-y-5">
-            <div className="bg-white border border-[#E5E3DC] rounded-[12px] p-6 space-y-4">
-              <h2 className="text-[17px] font-bold text-[#143A28]">Direct Support Channels</h2>
+            <div
+              className="bg-white border border-[#E5E3DC] rounded-[12px] p-6 space-y-4"
+              data-testid="contact-direct-channels"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[17px] font-bold text-[#143A28]">Direct Support Channels</h2>
+                {canEditInline && onInlineEdit && (
+                  <InlineSectionEditButton
+                    label="Edit"
+                    testId="inline-edit-contact-channels"
+                    onClick={() => onInlineEdit({ kind: 'section', section: 'contactInfo' })}
+                  />
+                )}
+              </div>
 
               <div className="space-y-3.5 text-[13.5px]">
                 <div className="flex items-start gap-3">
                   <Phone className="w-4.5 h-4.5 text-[#2D5A43] shrink-0 mt-0.5" />
                   <div>
-                    <p className="font-semibold text-[#143A28]">Toll-Free Farmer Helpline</p>
-                    <p className="font-mono text-[#45534B]">1800-419-2026 · +91 8457 224 890</p>
+                    <p className="font-semibold text-[#143A28]">Farmer Helpline / Phone</p>
+                    <p className="font-mono text-[#1A241E]">{contact.helplinePhone}</p>
+                    {contact.helplineCaption && (
+                      <p className="text-[12px] text-[#55635B]">{contact.helplineCaption}</p>
+                    )}
                   </div>
                 </div>
 
@@ -235,7 +318,10 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
                   <MessageSquare className="w-4.5 h-4.5 text-[#2D5A43] shrink-0 mt-0.5" />
                   <div>
                     <p className="font-semibold text-[#143A28]">WhatsApp Dispatch &amp; RC Desk</p>
-                    <p className="font-mono text-[#45534B]">+91 98480 20260 (Telugu / English / Hindi)</p>
+                    <p className="font-mono text-[#1A241E]">{contact.whatsappNumber}</p>
+                    {contact.whatsappCaption && (
+                      <p className="text-[12px] text-[#55635B]">{contact.whatsappCaption}</p>
+                    )}
                   </div>
                 </div>
 
@@ -243,7 +329,16 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
                   <Mail className="w-4.5 h-4.5 text-[#2D5A43] shrink-0 mt-0.5" />
                   <div>
                     <p className="font-semibold text-[#143A28]">Email Support &amp; B2B Desk</p>
-                    <p className="text-[#45534B]">helpdesk@agroconnect.in · b2b@agroconnect.in</p>
+                    <a
+                      href={`mailto:${contact.supportEmail}`}
+                      className="text-[#143A28] font-semibold hover:underline break-all"
+                      data-testid="contact-support-email"
+                    >
+                      {contact.supportEmail}
+                    </a>
+                    {contact.emailCaption && (
+                      <p className="text-[12px] text-[#55635B]">{contact.emailCaption}</p>
+                    )}
                   </div>
                 </div>
 
@@ -251,13 +346,13 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
                   <Clock className="w-4.5 h-4.5 text-[#2D5A43] shrink-0 mt-0.5" />
                   <div>
                     <p className="font-semibold text-[#143A28]">Mandal Helpdesk Hours</p>
-                    <p className="text-[#45534B]">Monday – Sunday, 6:30 AM to 8:30 PM IST</p>
+                    <p className="text-[#45534B]">{contact.helpdeskHours}</p>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Siddipet HQ Location Card */}
+            {/* Operations HQ Location Card */}
             <div className="bg-white border border-[#E5E3DC] rounded-[12px] overflow-hidden">
               <div className="h-44 bg-[#EFECE3] relative p-4 flex flex-col justify-between">
                 <svg
@@ -265,23 +360,37 @@ export const ContactUsView: React.FC<ContactUsViewProps> = ({
                   className="absolute inset-0 w-full h-full opacity-55 pointer-events-none"
                   aria-hidden="true"
                 >
-                  <path d="M0 110 Q 140 85 260 105 T 400 75" stroke="#C8C4B6" strokeWidth="4" fill="none" />
+                  <path
+                    d="M0 110 Q 140 85 260 105 T 400 75"
+                    stroke="#C8C4B6"
+                    strokeWidth="4"
+                    fill="none"
+                  />
                   <path d="M165 0 L 195 180" stroke="#D7D3C5" strokeWidth="3" fill="none" />
                   <rect x="35" y="24" width="90" height="52" rx="4" fill="#E3E6DA" />
                   <rect x="240" y="25" width="120" height="56" rx="4" fill="#E3E6DA" />
                 </svg>
-                <span className="relative self-start bg-white/95 border border-[#E5E3DC] px-2.5 py-1 rounded-md text-[11.5px] font-semibold text-[#143A28]">
-                  Telangana Operations HQ
-                </span>
+                <div className="relative flex items-center justify-between gap-2">
+                  <span className="bg-white/95 border border-[#E5E3DC] px-2.5 py-1 rounded-md text-[11.5px] font-semibold text-[#143A28]">
+                    Telangana Operations HQ
+                  </span>
+                  {canEditInline && onInlineEdit && (
+                    <InlineSectionEditButton
+                      label="Edit Address"
+                      testId="inline-edit-contact-office"
+                      onClick={() => onInlineEdit({ kind: 'section', section: 'contactInfo' })}
+                    />
+                  )}
+                </div>
                 <div className="relative self-center bg-[#143A28] text-white px-3 py-1.5 rounded-lg inline-flex items-center gap-1.5 text-[12px] font-semibold">
                   <MapPin className="w-3.5 h-3.5 text-[#D99B26]" />
-                  Agro Connect Hub · Siddipet Market Yard Rd
+                  {contact.officeName}
                 </div>
               </div>
               <div className="p-5 space-y-1 text-[13px] text-[#45534B]">
-                <p className="font-bold text-[#143A28]">Agro Connect Network Pvt. Ltd.</p>
-                <p>Plot 14, Opposite Agricultural Market Yard, Medak Road</p>
-                <p>Siddipet, Telangana — 502103</p>
+                <p className="font-bold text-[#143A28]">{contact.officeName}</p>
+                <p>{contact.officeAddressLine1}</p>
+                <p>{contact.officeAddressLine2}</p>
               </div>
             </div>
           </div>

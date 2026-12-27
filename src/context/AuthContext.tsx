@@ -37,6 +37,7 @@ import {
   mapRoleLabelToIntent,
   type FirebaseRoleLabel,
 } from '../utils/firebaseHelpers';
+import { normalizeDisplayName } from '../utils/adminEditLogic';
 
 const PENDING_INTENT_STORAGE_KEY = 'agro_connect_pending_intent';
 
@@ -79,12 +80,13 @@ function buildUserProfileFromFirebase(
       ? 'phone'
       : 'email';
 
-  const displayName =
+  const rawDisplayName =
     (typeof firestoreData?.displayName === 'string' && firestoreData.displayName.trim()) ||
     fbUser.displayName ||
     (fbUser.email ? fbUser.email.split('@')[0] : '') ||
     fbUser.phoneNumber ||
     'Agro Connect Member';
+  const displayName = normalizeDisplayName(rawDisplayName) || 'Agro Connect Member';
 
   return {
     id: fbUser.uid,
@@ -186,12 +188,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       overrideDisplayName?: string
     ): Promise<UserProfile> => {
       const roleLabel = mapIntentToRoleLabel(intent);
-      const displayName =
+      const rawDisplayName =
         overrideDisplayName?.trim() ||
         fbUser.displayName ||
         (fbUser.email ? fbUser.email.split('@')[0] : '') ||
         fbUser.phoneNumber ||
         'Agro Connect Member';
+      const displayName = normalizeDisplayName(rawDisplayName) || 'Agro Connect Member';
 
       const payload = {
         uid: fbUser.uid,

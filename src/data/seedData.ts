@@ -1,6 +1,11 @@
 import type { MandalOption, PlatformState, SiteContent } from '../types/agro';
 import { calculateBookingCost } from '../utils/agroLogic';
-import { AGRI_PRODUCTS } from './agriCatalogData';
+import {
+  AGRI_PRODUCTS,
+  FARMER_SERVICES,
+  IMG_WHOLESALE,
+  WHOLESALE_TIERS,
+} from './agriCatalogData';
 import { INITIAL_SELLERS } from './sellersData';
 
 export const HERO_IMAGE = '/src/assets/images/hero_tractor_field_1798126543931.jpg';
@@ -62,6 +67,56 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       trustNote: 'All listed tractors undergo RC registration & implement checks before dispatch.',
     },
   },
+  contactInfo: {
+    eyebrow: 'Agro Connect Helpdesk',
+    headline: 'Contact Us',
+    subtext:
+      'Speak directly with our local mandal operations desk for tractor bookings, seed & fertilizer orders, wholesale supply, or partner onboarding.',
+    topBarHelpline: 'Verified Farm Machinery & Genuine Agri-Inputs · Support: saivardhan0016@gmail.com',
+    helplinePhone: 'Direct Callback via saivardhan0016@gmail.com',
+    helplineCaption: 'Direct Farmer & Partner Desk (Telugu · Hindi · English)',
+    whatsappNumber: 'Message via Support Form or Email Desk',
+    whatsappCaption: 'Send crop photos, RC documents, or order queries',
+    supportEmail: 'saivardhan0016@gmail.com',
+    emailCaption: 'Primary Admin, Farmer Helpdesk & Wholesale Partnerships',
+    helpdeskHours: 'Monday – Sunday, 6:30 AM to 8:30 PM IST',
+    officeName: 'Agro Connect Operations HQ',
+    officeAddressLine1: 'Opposite Agricultural Market Yard, Medak Road',
+    officeAddressLine2: 'Siddipet, Telangana — 502103',
+  },
+  aboutContent: {
+    eyebrow: 'About Agro Connect · Est. 2026',
+    headline: 'Built for Indian mandals where reliable machinery and genuine inputs decide every harvest.',
+    storyParagraph1:
+      'Agro Connect started in Telangana with a straightforward observation: during peak sowing and harvesting windows, small and mid-size farmers lose crucial days chasing middlemen for tractors or worrying whether local seed and pesticide packs are genuine.',
+    storyParagraph2:
+      'We built a transparent, local-first marketplace connecting farmers directly with RC-verified neighboring tractor owners, authorized seed houses, certified organic producers, and trained drone and soil-testing teams.',
+    primaryPhoto: HERO_IMAGE,
+    secondaryPhoto: IMG_WHOLESALE,
+    stats: [
+      { value: '480+', label: 'RC-Verified Tractors & Implements' },
+      { value: '42', label: 'Authorized Seed & Input Brands' },
+      { value: '18', label: 'Active Mandals Across Telangana' },
+      { value: '98.4%', label: 'On-Time Field Dispatch Rate' },
+    ],
+    operationsTitle: 'Grounded Operations — Siddipet HQ & Mandal Hubs',
+    operationsSubtitle:
+      'Physical verification desks operate near local agricultural market yards so every tractor owner and agri-input partner is verified in person.',
+  },
+  wholesaleContent: {
+    eyebrow: 'Agro Connect B2B & Supply Desk',
+    headline: 'Wholesale & Distribution for FPOs, Agri Shops, Estates & Suppliers.',
+    subtext:
+      'Source batch-certified seeds, fertilizers, crop protection, and organic inputs at manufacturer-direct slabs—or supply bulk inventory directly to Agro Connect.',
+    warehousePhoto: IMG_WHOLESALE,
+    highlights: [
+      { title: 'GST Compliant Billing', subtitle: 'Full input tax credit & batch COA' },
+      { title: 'Up to 26% Trade Margin', subtitle: 'Transparent 3-tier volume slabs' },
+      { title: 'Direct Mandal Dispatch', subtitle: '48–72 hr truckload delivery' },
+    ],
+    tiers: WHOLESALE_TIERS.map((t) => ({ ...t })),
+  },
+  deletedSeedIds: [],
 };
 
 export const MANDALS: MandalOption[] = [
@@ -178,6 +233,7 @@ export function createInitialPlatformState(): PlatformState {
   return {
     cropCategories: [...ALL_CROP_CATEGORIES],
     agriProducts: AGRI_PRODUCTS.map((p) => ({ ...p, crops: [...p.crops] })),
+    farmerServices: FARMER_SERVICES.map((s) => ({ ...s, highlights: [...s.highlights] })),
     sellers: INITIAL_SELLERS.map((s) => ({ ...s, verticals: [...s.verticals] })),
     equipment: [
       {
@@ -840,6 +896,7 @@ export function createInitialPlatformState(): PlatformState {
     orders: [],
     serviceRequests: [],
     wholesaleQuotes: [],
+    wholesaleOffers: [],
     contactInquiries: [],
     siteContent: {
       homeHero: {
@@ -854,6 +911,17 @@ export function createInitialPlatformState(): PlatformState {
         organic: { ...DEFAULT_SITE_CONTENT.verticalHeaders.organic },
         equipment: { ...DEFAULT_SITE_CONTENT.verticalHeaders.equipment },
       },
+      contactInfo: { ...DEFAULT_SITE_CONTENT.contactInfo },
+      aboutContent: {
+        ...DEFAULT_SITE_CONTENT.aboutContent,
+        stats: DEFAULT_SITE_CONTENT.aboutContent.stats.map((s) => ({ ...s })),
+      },
+      wholesaleContent: {
+        ...DEFAULT_SITE_CONTENT.wholesaleContent,
+        highlights: DEFAULT_SITE_CONTENT.wholesaleContent.highlights.map((h) => ({ ...h })),
+        tiers: DEFAULT_SITE_CONTENT.wholesaleContent.tiers.map((t) => ({ ...t })),
+      },
+      deletedSeedIds: [],
     },
   };
 }

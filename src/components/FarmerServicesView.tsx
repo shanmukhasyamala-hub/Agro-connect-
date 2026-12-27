@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Calendar,
   CheckCircle2,
   Clock,
   MapPin,
+  Phone,
+  Plus,
   X,
 } from 'lucide-react';
 import type {
@@ -11,14 +13,20 @@ import type {
   ServiceRequestRecord,
   UserProfile,
 } from '../types/agro';
-import { FARMER_SERVICES } from '../data/agriCatalogData';
 import { MANDALS } from '../data/seedData';
+import { normalizeDisplayName } from '../utils/adminEditLogic';
 import { ResilientImage, VerifiedBadge } from './AgroLogo';
+import { InlineAddGridCard, InlineCardAdminButtons } from './InlineAdminControls';
+import type { AdminEditTarget } from './AdminEditModal';
 
 interface FarmerServicesViewProps {
+  services: FarmerServiceItem[];
   serviceRequests: ServiceRequestRecord[];
   currentUser: UserProfile | null;
   selectedMandal: string;
+  canEditInline?: boolean;
+  onInlineEdit?: (target: AdminEditTarget) => void;
+  onInlineDeleteService?: (id: string) => Promise<void>;
   onBookService: (payload: {
     serviceId: string;
     serviceTitle: string;
@@ -42,16 +50,20 @@ const SERVICE_CATEGORIES = [
 ] as const;
 
 export const FarmerServicesView: React.FC<FarmerServicesViewProps> = ({
+  services,
   serviceRequests,
   currentUser,
   selectedMandal,
+  canEditInline = false,
+  onInlineEdit,
+  onInlineDeleteService,
   onBookService,
 }) => {
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
   const [selectedService, setSelectedService] = useState<FarmerServiceItem | null>(null);
 
   // Booking form fields
-  const [farmerName, setFarmerName] = useState(currentUser?.name || '');
+  const [farmerName, setFarmerName] = useState(() => normalizeDisplayName(currentUser?.name));
   const [phone, setPhone] = useState(currentUser?.phone || '');
   const [village, setVillage] = useState(currentUser?.village || 'Chinnakodur');
   const [mandal, setMandal] = useState(
@@ -64,18 +76,30 @@ export const FarmerServicesView: React.FC<FarmerServicesViewProps> = ({
   const [error, setError] = useState('');
   const [confirmed, setConfirmed] = useState<ServiceRequestRecord | null>(null);
 
+  useEffect(() => {
+    if (!currentUser) return;
+    const clean = normalizeDisplayName(currentUser.name);
+    if (clean) setFarmerName((prev) => (prev.trim() ? prev : clean));
+    if (currentUser.phone && currentUser.phone !== '+91 98480 00000') {
+      setPhone((prev) => (prev.trim() ? prev : currentUser.phone));
+    }
+  }, [currentUser]);
+
   const visibleServices =
     categoryFilter === 'All'
-      ? FARMER_SERVICES
-      : FARMER_SERVICES.filter((s) => s.category === categoryFilter);
+      ? services
+      : services.filter((s) => s.category === categoryFilter);
 
   const openBooking = (service: FarmerServiceItem) => {
     setSelectedService(service);
     setConfirmed(null);
     setError('');
     if (currentUser) {
-      setFarmerName((prev) => prev || currentUser.name);
-      setPhone((prev) => prev || currentUser.phone);
+      const clean = normalizeDisplayName(currentUser.name);
+      if (clean) setFarmerName((prev) => prev || clean);
+      if (currentUser.phone && currentUser.phone !== '+91 98480 00000') {
+        setPhone((prev) => prev || currentUser.phone);
+      }
       setVillage((prev) => prev || currentUser.village);
     }
   };
@@ -103,8 +127,12 @@ export const FarmerServicesView: React.FC<FarmerServicesViewProps> = ({
       });
       setConfirmed(record);
       setNotes('');
-    } catch {
-      setError('Could not schedule service right now. Please try again.');
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not schedule service right now. Please try again.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -126,7 +154,7 @@ export const FarmerServicesView: React.FC<FarmerServicesViewProps> = ({
               Book DGCA-licensed kisan drone spraying, 12-parameter soil lab testing, unbiased field agronomy visits, verified village labor groups, and direct mandi produce transport.
             </p>
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {SERVICE_CATEGORIES.map((cat) => (
               <button
                 key={cat}
@@ -141,11 +169,25 @@ export const FarmerServicesView: React.FC<FarmerServicesViewProps> = ({
                 {cat}
               </button>
             ))}
+            {canEditInline && onInlineEdit && (
+              <button
+                type="button"
+                data-testid="inline-add-service-header-btn"
+                onClick={() => onInlineEdit({ kind: 'service', item: null })}
+                className="px-3.5 py-1.5 rounded-lg bg-[#143A28] hover:bg-[#2D5A43] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5 text-[#D99B26]" />
+                Add New Service
+              </button>
+            )}
           </div>
         </div>
 
         {/* Service Directory Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
+          data-testid="farmer-services-grid"
+        >
           {visibleServices.map((srv) => (
             <article
               key={srv.id}
@@ -161,6 +203,15 @@ export const FarmerServicesView: React.FC<FarmerServicesViewProps> = ({
                   <div className="absolute top-3 left-3 bg-white/95 border border-[#E5E3DC] px-2.5 py-1 rounded-md text-[11.5px] font-semibold text-[#143A28]">
                     {srv.category}
                   </div>
+                  {canEditInline && onInlineEdit && onInlineDeleteService && (
+                    <InlineCardAdminButtons
+                      itemLabel={srv.title}
+                      testIdPrefix={`service-${srv.id}`}
+                      onEdit={() => onInlineEdit({ kind: 'service', item: srv })}
+                      onDelete={() => onInlineDeleteService(srv.id)}
+                      compact
+                    />
+                  )}
                 </div>
                 <div className="p-5 space-y-3">
                   <div className="flex items-center justify-between gap-2 text-[12px]">
@@ -185,6 +236,12 @@ export const FarmerServicesView: React.FC<FarmerServicesViewProps> = ({
                       <MapPin className="w-3.5 h-3.5 text-[#2D5A43] shrink-0" />
                       <span className="truncate">{srv.mandalsCovered}</span>
                     </div>
+                    {srv.providerPhone && (
+                      <div className="flex items-center gap-1.5">
+                        <Phone className="w-3.5 h-3.5 text-[#2D5A43] shrink-0" />
+                        <span className="font-mono">{srv.providerPhone}</span>
+                      </div>
+                    )}
                   </div>
 
                   <ul className="space-y-1 pt-1">
@@ -221,6 +278,15 @@ export const FarmerServicesView: React.FC<FarmerServicesViewProps> = ({
               </div>
             </article>
           ))}
+
+          {canEditInline && onInlineEdit && (
+            <InlineAddGridCard
+              title="Add New Farmer Service"
+              subtitle="Publish drone spraying, soil lab testing, agronomy, labor, or transport services."
+              testId="inline-add-service-card"
+              onClick={() => onInlineEdit({ kind: 'service', item: null })}
+            />
+          )}
         </div>
 
         {/* Scheduled Service Requests Ledger */}
@@ -309,7 +375,10 @@ export const FarmerServicesView: React.FC<FarmerServicesViewProps> = ({
               <form onSubmit={handleSubmit} className="p-5 space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
-                    <label htmlFor="srv-name" className="block text-[12.5px] font-semibold text-[#143A28] mb-1">
+                    <label
+                      htmlFor="srv-name"
+                      className="block text-[12.5px] font-semibold text-[#143A28] mb-1"
+                    >
                       Farmer Name
                     </label>
                     <input
@@ -322,7 +391,10 @@ export const FarmerServicesView: React.FC<FarmerServicesViewProps> = ({
                     />
                   </div>
                   <div>
-                    <label htmlFor="srv-phone" className="block text-[12.5px] font-semibold text-[#143A28] mb-1">
+                    <label
+                      htmlFor="srv-phone"
+                      className="block text-[12.5px] font-semibold text-[#143A28] mb-1"
+                    >
                       Mobile Number
                     </label>
                     <input
@@ -335,7 +407,10 @@ export const FarmerServicesView: React.FC<FarmerServicesViewProps> = ({
                     />
                   </div>
                   <div>
-                    <label htmlFor="srv-village" className="block text-[12.5px] font-semibold text-[#143A28] mb-1">
+                    <label
+                      htmlFor="srv-village"
+                      className="block text-[12.5px] font-semibold text-[#143A28] mb-1"
+                    >
                       Village
                     </label>
                     <input
@@ -347,7 +422,10 @@ export const FarmerServicesView: React.FC<FarmerServicesViewProps> = ({
                     />
                   </div>
                   <div>
-                    <label htmlFor="srv-mandal" className="block text-[12.5px] font-semibold text-[#143A28] mb-1">
+                    <label
+                      htmlFor="srv-mandal"
+                      className="block text-[12.5px] font-semibold text-[#143A28] mb-1"
+                    >
                       Mandal
                     </label>
                     <select
@@ -364,7 +442,10 @@ export const FarmerServicesView: React.FC<FarmerServicesViewProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="srv-acres" className="block text-[12.5px] font-semibold text-[#143A28] mb-1">
+                    <label
+                      htmlFor="srv-acres"
+                      className="block text-[12.5px] font-semibold text-[#143A28] mb-1"
+                    >
                       Plot Size (Acres / Units)
                     </label>
                     <input
@@ -377,7 +458,10 @@ export const FarmerServicesView: React.FC<FarmerServicesViewProps> = ({
                     />
                   </div>
                   <div>
-                    <label htmlFor="srv-date" className="block text-[12.5px] font-semibold text-[#143A28] mb-1">
+                    <label
+                      htmlFor="srv-date"
+                      className="block text-[12.5px] font-semibold text-[#143A28] mb-1"
+                    >
                       Preferred Date
                     </label>
                     <div className="relative">
@@ -394,7 +478,10 @@ export const FarmerServicesView: React.FC<FarmerServicesViewProps> = ({
                 </div>
 
                 <div>
-                  <label htmlFor="srv-notes" className="block text-[12.5px] font-semibold text-[#143A28] mb-1">
+                  <label
+                    htmlFor="srv-notes"
+                    className="block text-[12.5px] font-semibold text-[#143A28] mb-1"
+                  >
                     Crop &amp; Field Notes (optional)
                   </label>
                   <textarea
@@ -408,7 +495,10 @@ export const FarmerServicesView: React.FC<FarmerServicesViewProps> = ({
                 </div>
 
                 {error && (
-                  <p role="alert" className="text-[12.5px] text-[#9B2C2C] bg-[#FDF2F2] border border-[#F5C6C6] rounded-lg px-3 py-2">
+                  <p
+                    role="alert"
+                    className="text-[12.5px] text-[#9B2C2C] bg-[#FDF2F2] border border-[#F5C6C6] rounded-lg px-3 py-2"
+                  >
                     {error}
                   </p>
                 )}

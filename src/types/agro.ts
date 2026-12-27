@@ -157,10 +157,40 @@ export interface FarmerServiceItem {
   turnaround: string;
   mandalsCovered: string;
   providerName: string;
+  providerPhone?: string;
   verified: boolean;
   image: string;
   description: string;
   highlights: string[];
+}
+
+export type WholesaleOfferCategory =
+  | 'Seeds'
+  | 'Fertilizers'
+  | 'Crop Protection'
+  | 'Organic Products'
+  | 'Equipment / Implements';
+
+export interface WholesaleOfferRecord {
+  id: string;
+  businessName: string;
+  contactPerson: string;
+  phone: string;
+  email: string;
+  village: string;
+  mandal: string;
+  category: WholesaleOfferCategory;
+  productName: string;
+  availableBulkQty: string;
+  wholesalePrice: number;
+  unitLabel: string;
+  moq: string;
+  photoUrl: string;
+  notes: string;
+  status: 'pending' | 'approved' | 'rejected';
+  retailPrice?: number;
+  publishedItemId?: string;
+  createdAt: string;
 }
 
 export interface ServiceRequestRecord {
@@ -364,6 +394,57 @@ export interface VerticalHeaderContent {
   trustNote: string;
 }
 
+export interface ContactInfoContent {
+  eyebrow: string;
+  headline: string;
+  subtext: string;
+  topBarHelpline: string;
+  helplinePhone: string;
+  helplineCaption: string;
+  whatsappNumber: string;
+  whatsappCaption: string;
+  supportEmail: string;
+  emailCaption: string;
+  helpdeskHours: string;
+  officeName: string;
+  officeAddressLine1: string;
+  officeAddressLine2: string;
+}
+
+export interface AboutStatItem {
+  value: string;
+  label: string;
+}
+
+export interface AboutContent {
+  eyebrow: string;
+  headline: string;
+  storyParagraph1: string;
+  storyParagraph2: string;
+  primaryPhoto: string;
+  secondaryPhoto: string;
+  stats: AboutStatItem[];
+  operationsTitle: string;
+  operationsSubtitle: string;
+}
+
+export interface WholesaleTierItem {
+  tier: string;
+  moq: string;
+  discount: string;
+  credit: string;
+  logistics: string;
+}
+
+export interface WholesaleContent {
+  eyebrow: string;
+  headline: string;
+  subtext: string;
+  warehousePhoto: string;
+  highlights: { title: string; subtitle: string }[];
+  tiers: WholesaleTierItem[];
+}
+
 export type EditableVerticalKey = AgriProductVertical | 'equipment';
 
 export interface SiteContent {
@@ -380,11 +461,16 @@ export interface SiteContent {
     subtext: string;
   };
   verticalHeaders: Record<EditableVerticalKey, VerticalHeaderContent>;
+  contactInfo: ContactInfoContent;
+  aboutContent: AboutContent;
+  wholesaleContent: WholesaleContent;
+  deletedSeedIds?: string[];
 }
 
 export interface PlatformState {
   equipment: EquipmentItem[];
   agriProducts: AgriProduct[];
+  farmerServices: FarmerServiceItem[];
   sellers: SellerPartner[];
   bookings: BookingRecord[];
   ownerSubmissions: OwnerOnboardingSubmission[];
@@ -394,6 +480,7 @@ export interface PlatformState {
   orders: AgriOrderRecord[];
   serviceRequests: ServiceRequestRecord[];
   wholesaleQuotes: WholesaleQuoteRecord[];
+  wholesaleOffers: WholesaleOfferRecord[];
   contactInquiries: ContactInquiryRecord[];
   siteContent: SiteContent;
 }

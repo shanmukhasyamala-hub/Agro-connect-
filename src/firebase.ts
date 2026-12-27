@@ -1,6 +1,7 @@
 import { initializeApp, getApps, getApp, type FirebaseApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
+import { getStorage, type FirebaseStorage } from 'firebase/storage';
 import { isPlaceholderEnvValue, validateFirebaseEnvConfig } from './utils/firebaseHelpers';
 
 const FALLBACK_FIREBASE_CONFIG = {
@@ -17,29 +18,32 @@ function resolveEnvOrFallback(envValue: string | undefined, fallbackValue: strin
   return !isPlaceholderEnvValue(envValue) && envValue ? envValue.trim() : fallbackValue;
 }
 
+const viteEnv: Record<string, string | undefined> =
+  (import.meta as { env?: Record<string, string | undefined> }).env ?? {};
+
 const resolvedEnv: Record<string, string | undefined> = {
   VITE_FIREBASE_API_KEY: resolveEnvOrFallback(
-    import.meta.env.VITE_FIREBASE_API_KEY,
+    viteEnv.VITE_FIREBASE_API_KEY,
     FALLBACK_FIREBASE_CONFIG.apiKey
   ),
   VITE_FIREBASE_AUTH_DOMAIN: resolveEnvOrFallback(
-    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+    viteEnv.VITE_FIREBASE_AUTH_DOMAIN,
     FALLBACK_FIREBASE_CONFIG.authDomain
   ),
   VITE_FIREBASE_PROJECT_ID: resolveEnvOrFallback(
-    import.meta.env.VITE_FIREBASE_PROJECT_ID,
+    viteEnv.VITE_FIREBASE_PROJECT_ID,
     FALLBACK_FIREBASE_CONFIG.projectId
   ),
   VITE_FIREBASE_STORAGE_BUCKET: resolveEnvOrFallback(
-    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+    viteEnv.VITE_FIREBASE_STORAGE_BUCKET,
     FALLBACK_FIREBASE_CONFIG.storageBucket
   ),
   VITE_FIREBASE_MESSAGING_SENDER_ID: resolveEnvOrFallback(
-    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    viteEnv.VITE_FIREBASE_MESSAGING_SENDER_ID,
     FALLBACK_FIREBASE_CONFIG.messagingSenderId
   ),
   VITE_FIREBASE_APP_ID: resolveEnvOrFallback(
-    import.meta.env.VITE_FIREBASE_APP_ID,
+    viteEnv.VITE_FIREBASE_APP_ID,
     FALLBACK_FIREBASE_CONFIG.appId
   ),
 };
@@ -59,7 +63,7 @@ const firebaseConfig = {
     resolvedEnv.VITE_FIREBASE_MESSAGING_SENDER_ID || FALLBACK_FIREBASE_CONFIG.messagingSenderId,
   appId: resolvedEnv.VITE_FIREBASE_APP_ID || FALLBACK_FIREBASE_CONFIG.appId,
   measurementId: resolveEnvOrFallback(
-    import.meta.env.VITE_FIREBASE_MEASUREMENT_ID,
+    viteEnv.VITE_FIREBASE_MEASUREMENT_ID,
     FALLBACK_FIREBASE_CONFIG.measurementId
   ),
 };
@@ -67,21 +71,24 @@ const firebaseConfig = {
 let app: FirebaseApp | null = null;
 let auth: Auth | null = null;
 let db: Firestore | null = null;
+let storage: FirebaseStorage | null = null;
 
 if (isFirebaseConfigured) {
   try {
     app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
     auth = getAuth(app);
     db = getFirestore(app);
+    storage = getStorage(app);
   } catch (err) {
     console.error('[Agro Connect] Firebase initialization failed:', err);
     app = null;
     auth = null;
     db = null;
+    storage = null;
   }
 }
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-export { app, auth, db };
+export { app, auth, db, storage };

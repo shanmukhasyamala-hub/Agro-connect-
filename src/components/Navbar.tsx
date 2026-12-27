@@ -18,7 +18,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { AgroLogo } from './AgroLogo';
-import type { AppView, UserProfile } from '../types/agro';
+import type { AppView, ContactInfoContent, UserProfile } from '../types/agro';
 import { MANDALS } from '../data/seedData';
 
 interface NavbarProps {
@@ -34,6 +34,7 @@ interface NavbarProps {
   onOpenMyDashboard: () => void;
   onSignOut: () => void;
   isAuthorizedAdmin?: boolean;
+  contactInfo?: ContactInfoContent;
 }
 
 const PRODUCT_DROPDOWN_ITEMS: {
@@ -83,6 +84,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenMyDashboard,
   onSignOut,
   isAuthorizedAdmin = false,
+  contactInfo,
 }) => {
   const [productsOpen, setProductsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -168,8 +170,9 @@ export const Navbar: React.FC<NavbarProps> = ({
                 ))}
               </select>
             </label>
-            <span className="hidden lg:inline text-[#55635B] truncate">
-              Verified Farm Machinery &amp; Genuine Agri-Inputs · Helpline 1800-419-2026
+            <span className="hidden lg:inline text-[#55635B] truncate" data-testid="navbar-top-helpline">
+              {contactInfo?.topBarHelpline ||
+                'Verified Farm Machinery & Genuine Agri-Inputs · Support: saivardhan0016@gmail.com'}
             </span>
           </div>
 

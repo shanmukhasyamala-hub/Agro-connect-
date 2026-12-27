@@ -1,9 +1,34 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import {
+  arrayUnion,
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  serverTimestamp,
+  setDoc,
+} from 'firebase/firestore';
 import { db } from '../firebase';
 import { createInitialPlatformState } from '../data/seedData';
 import { buildEquipmentFromApprovedSubmission, calculateBookingCost } from '../utils/agroLogic';
 import { mergeSiteContent } from '../utils/adminEditLogic';
+import {
+  buildEquipmentFromWholesaleOffer,
+  buildProductFromWholesaleOffer,
+  formatFirebaseWriteError,
+  mapWholesaleCategoryToVertical,
+  mergeCollectionWithSeeds,
+  stripUndefinedDeep,
+} from '../utils/firestoreSync';
+import { isDataUrl } from '../utils/firebaseMedia';
 import type {
   AgriOrderRecord,
   AgriProduct,
@@ -11,21 +36,23 @@ import type {
   BookingStatus,
   ContactInquiryRecord,
   EquipmentItem,
+  FarmerServiceItem,
   OwnerOnboardingSubmission,
   PlatformState,
   SellerPartner,
   ServiceRequestRecord,
   SiteContent,
   UserProfile,
+  WholesaleOfferCategory,
+  WholesaleOfferRecord,
   WholesaleQuoteRecord,
 } from '../types/agro';
 import type { CreateBookingPayload } from '../components/BookingModal';
 
-const STORAGE_KEY = 'agro_connect_app_data_v2';
-
 export interface ToastNotice {
   id: number;
   message: string;
+  variant: 'success' | 'error';
 }
 
 const VERTICAL_DEFAULT_IMAGES: Record<AgriProduct['vertical'], string> = {
@@ -35,63 +62,29 @@ const VERTICAL_DEFAULT_IMAGES: Record<AgriProduct['vertical'], string> = {
   organic: '/src/assets/images/organic_vermicompost_neem_1798127842949.jpg',
 };
 
-function mergeWithInitial(raw: Partial<PlatformState> | null | undefined): PlatformState {
-  const initial = createInitialPlatformState();
-  if (!raw || typeof raw !== 'object') return initial;
-  return {
-    ...initial,
-    ...raw,
-    equipment:
-      Array.isArray(raw.equipment) && raw.equipment.length > 0 ? raw.equipment : initial.equipment,
-    agriProducts:
-      Array.isArray(raw.agriProducts) && raw.agriProducts.length > 0
-        ? raw.agriProducts
-        : initial.agriProducts,
-    sellers:
-      Array.isArray(raw.sellers) && raw.sellers.length > 0 ? raw.sellers : initial.sellers,
-    bookings: Array.isArray(raw.bookings) ? raw.bookings : initial.bookings,
-    ownerSubmissions: Array.isArray(raw.ownerSubmissions)
-      ? raw.ownerSubmissions
-      : initial.ownerSubmissions,
-    users: Array.isArray(raw.users) && raw.users.length > 0 ? raw.users : initial.users,
-    notifications: Array.isArray(raw.notifications) ? raw.notifications : initial.notifications,
-    cropCategories:
-      Array.isArray(raw.cropCategories) && raw.cropCategories.length > 0
-        ? raw.cropCategories
-        : initial.cropCategories,
-    orders: Array.isArray(raw.orders) ? raw.orders : [],
-    serviceRequests: Array.isArray(raw.serviceRequests) ? raw.serviceRequests : [],
-    wholesaleQuotes: Array.isArray(raw.wholesaleQuotes) ? raw.wholesaleQuotes : [],
-    contactInquiries: Array.isArray(raw.contactInquiries) ? raw.contactInquiries : [],
-    siteContent: mergeSiteContent(initial.siteContent, raw.siteContent),
-  };
-}
+const DEFAULT_SERVICE_IMAGE = '/src/assets/images/farmer_drone_soil_service_1798127843955.jpg';
 
-function readLocalState(): PlatformState | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<PlatformState>;
-    return mergeWithInitial(parsed);
-  } catch {
-    return null;
-  }
-}
-
-function writeLocalState(next: PlatformState): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Ignore storage quota issues safely
-  }
+export interface SubmitWholesaleOfferPayload {
+  businessName: string;
+  contactPerson: string;
+  phone: string;
+  email: string;
+  village: string;
+  mandal: string;
+  category: WholesaleOfferCategory;
+  productName: string;
+  availableBulkQty: string;
+  wholesalePrice: number;
+  unitLabel: string;
+  moq: string;
+  photoUrl: string;
+  notes: string;
 }
 
 export interface AppDataContextValue {
   state: PlatformState;
   toast: ToastNotice | null;
-  showToast: (message: string) => void;
+  showToast: (message: string, variant?: 'success' | 'error') => void;
   dismissToast: () => void;
   // Products CRUD
   createProduct: (payload: Partial<AgriProduct>) => Promise<AgriProduct>;
@@ -101,12 +94,23 @@ export interface AppDataContextValue {
   createEquipment: (payload: Partial<EquipmentItem>) => Promise<EquipmentItem>;
   updateEquipment: (equipmentId: string, patch: Partial<EquipmentItem>) => Promise<void>;
   deleteEquipment: (equipmentId: string) => Promise<void>;
+  // Farmer Services CRUD
+  createService: (payload: Partial<FarmerServiceItem>) => Promise<FarmerServiceItem>;
+  updateService: (serviceId: string, patch: Partial<FarmerServiceItem>) => Promise<void>;
+  deleteService: (serviceId: string) => Promise<void>;
   // Sellers CRUD
   createSeller: (payload: Partial<SellerPartner>) => Promise<SellerPartner>;
   updateSeller: (sellerId: string, patch: Partial<SellerPartner>) => Promise<void>;
   deleteSeller: (sellerId: string) => Promise<void>;
-  // Inline Site Sections (Hero, Banner, Page Headers)
+  // Inline Site Sections (Hero, Banner, Page Headers, Contact, About, Wholesale)
   updateSiteContent: (patch: Partial<SiteContent>) => Promise<void>;
+  // Wholesale Supply Offers (Sell to Agro Connect)
+  submitWholesaleOffer: (payload: SubmitWholesaleOfferPayload) => Promise<WholesaleOfferRecord>;
+  reviewWholesaleOffer: (
+    offerId: string,
+    decision: 'approved' | 'rejected',
+    retailPrice?: number
+  ) => Promise<void>;
   // Owner Approvals & Crops
   approveSubmission: (
     submissionId: string,
@@ -167,22 +171,47 @@ export interface AppDataContextValue {
 
 const AppDataContext = createContext<AppDataContextValue | null>(null);
 
+function sortByNewest<T extends { createdAt?: string; submittedAt?: string }>(items: T[]): T[] {
+  return [...items].sort((a, b) => {
+    const ka = a.createdAt || a.submittedAt || '';
+    const kb = b.createdAt || b.submittedAt || '';
+    return kb.localeCompare(ka);
+  });
+}
+
 export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<PlatformState>(
-    () => readLocalState() ?? createInitialPlatformState()
-  );
+  const seedState = useMemo(() => createInitialPlatformState(), []);
+
+  // Remote Firestore live snapshots (single cloud source of truth across all devices)
+  const [remoteProducts, setRemoteProducts] = useState<AgriProduct[]>([]);
+  const [remoteEquipment, setRemoteEquipment] = useState<EquipmentItem[]>([]);
+  const [remoteServices, setRemoteServices] = useState<FarmerServiceItem[]>([]);
+  const [remoteSellers, setRemoteSellers] = useState<SellerPartner[]>([]);
+  const [remoteBookings, setRemoteBookings] = useState<BookingRecord[]>([]);
+  const [remoteSubmissions, setRemoteSubmissions] = useState<OwnerOnboardingSubmission[]>([]);
+  const [remoteOrders, setRemoteOrders] = useState<AgriOrderRecord[]>([]);
+  const [remoteServiceRequests, setRemoteServiceRequests] = useState<ServiceRequestRecord[]>([]);
+  const [remoteWholesaleQuotes, setRemoteWholesaleQuotes] = useState<WholesaleQuoteRecord[]>([]);
+  const [remoteWholesaleOffers, setRemoteWholesaleOffers] = useState<WholesaleOfferRecord[]>([]);
+  const [remoteContactInquiries, setRemoteContactInquiries] = useState<ContactInquiryRecord[]>([]);
+  const [remoteSiteContent, setRemoteSiteContent] = useState<Partial<SiteContent> | null>(null);
+  const [remoteCropCategories, setRemoteCropCategories] = useState<string[] | null>(null);
+  const [users, setUsers] = useState<UserProfile[]>(() => seedState.users);
+
   const [toast, setToast] = useState<ToastNotice | null>(null);
   const toastTimerRef = useRef<number | null>(null);
-  const hasLocalEditsRef = useRef<boolean>(readLocalState() !== null);
 
-  const showToast = useCallback((message: string) => {
+  const showToast = useCallback((message: string, variant: 'success' | 'error' = 'success') => {
     if (toastTimerRef.current) {
       window.clearTimeout(toastTimerRef.current);
     }
-    setToast({ id: Date.now(), message });
-    toastTimerRef.current = window.setTimeout(() => {
-      setToast(null);
-    }, 3400);
+    setToast({ id: Date.now(), message, variant });
+    toastTimerRef.current = window.setTimeout(
+      () => {
+        setToast(null);
+      },
+      variant === 'error' ? 6000 : 3400
+    );
   }, []);
 
   const dismissToast = useCallback(() => {
@@ -192,87 +221,186 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setToast(null);
   }, []);
 
-  // Best-effort Firestore sync that never throws if rules deny writes
-  const syncSnapshotToFirestore = useCallback((next: PlatformState) => {
+  // Subscribe to real-time Firestore collections via onSnapshot so every edit syncs across devices
+  useEffect(() => {
     if (!db) return;
-    void setDoc(
-      doc(db, 'platform_catalog', 'state'),
-      {
-        agriProducts: next.agriProducts,
-        equipment: next.equipment,
-        sellers: next.sellers,
-        ownerSubmissions: next.ownerSubmissions,
-        bookings: next.bookings,
-        cropCategories: next.cropCategories,
-        siteContent: next.siteContent,
-        updatedAt: serverTimestamp(),
+    const unsubscribers: Array<() => void> = [];
+
+    const listenCollection = <T extends { id: string }>(
+      colName: string,
+      setter: React.Dispatch<React.SetStateAction<T[]>>,
+      sortNewest = false
+    ) => {
+      if (!db) return;
+      const unsub = onSnapshot(
+        collection(db, colName),
+        (snapshot) => {
+          const docs = snapshot.docs.map((d) => ({
+            ...(d.data() as Record<string, unknown>),
+            id: d.id,
+          })) as T[];
+          setter(sortNewest ? sortByNewest(docs as Array<T & { createdAt?: string; submittedAt?: string }>) : docs);
+        },
+        (err) => {
+          console.warn(`[Agro Connect] Firestore onSnapshot(${colName}) error:`, err);
+        }
+      );
+      unsubscribers.push(unsub);
+    };
+
+    listenCollection<AgriProduct>('products', setRemoteProducts);
+    listenCollection<EquipmentItem>('equipment', setRemoteEquipment);
+    listenCollection<FarmerServiceItem>('services', setRemoteServices);
+    listenCollection<SellerPartner>('sellers', setRemoteSellers);
+    listenCollection<BookingRecord>('bookings', setRemoteBookings, true);
+    listenCollection<OwnerOnboardingSubmission>('ownerSubmissions', setRemoteSubmissions, true);
+    listenCollection<AgriOrderRecord>('orders', setRemoteOrders, true);
+    listenCollection<ServiceRequestRecord>('serviceRequests', setRemoteServiceRequests, true);
+    listenCollection<WholesaleQuoteRecord>('wholesaleQuotes', setRemoteWholesaleQuotes, true);
+    listenCollection<WholesaleOfferRecord>('wholesaleOffers', setRemoteWholesaleOffers, true);
+    listenCollection<ContactInquiryRecord>('contactInquiries', setRemoteContactInquiries, true);
+
+    const unsubSite = onSnapshot(
+      doc(db, 'siteContent', 'main'),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as Partial<SiteContent> & { cropCategories?: string[] };
+          setRemoteSiteContent(data);
+          if (Array.isArray(data.cropCategories) && data.cropCategories.length > 0) {
+            setRemoteCropCategories(data.cropCategories);
+          }
+        }
       },
-      { merge: true }
-    ).catch(() => {
-      // Firestore rules may reject client writes during testing; localStorage + React Context already hold live truth.
-    });
+      (err) => {
+        console.warn('[Agro Connect] Firestore onSnapshot(siteContent/main) error:', err);
+      }
+    );
+    unsubscribers.push(unsubSite);
+
+    return () => {
+      unsubscribers.forEach((fn) => fn());
+    };
   }, []);
 
-  const commitState = useCallback(
-    (updater: (prev: PlatformState) => PlatformState): PlatformState => {
-      let updatedSnapshot = state;
-      setState((prev) => {
-        const next = updater(prev);
-        updatedSnapshot = next;
-        hasLocalEditsRef.current = true;
-        writeLocalState(next);
-        syncSnapshotToFirestore(next);
-        return next;
-      });
-      return updatedSnapshot;
-    },
-    [state, syncSnapshotToFirestore]
+  const siteContent = useMemo(
+    () => mergeSiteContent(seedState.siteContent, remoteSiteContent),
+    [seedState.siteContent, remoteSiteContent]
   );
 
-  // Hydrate on mount: prefer existing local edits, else try Express /api/state and Firestore safely
-  useEffect(() => {
-    let active = true;
-    const hydrate = async () => {
-      if (hasLocalEditsRef.current) return;
+  const deletedIds = siteContent.deletedSeedIds ?? [];
 
-      // Try Firestore catalog first if readable
-      if (db) {
-        try {
-          const snap = await getDoc(doc(db, 'platform_catalog', 'state'));
-          if (active && snap.exists() && !hasLocalEditsRef.current) {
-            const fsData = snap.data() as Partial<PlatformState>;
-            const merged = mergeWithInitial(fsData);
-            setState(merged);
-            writeLocalState(merged);
-            return;
-          }
-        } catch {
-          // Ignore Firestore permission errors cleanly
-        }
+  const state: PlatformState = useMemo(
+    () => ({
+      equipment: mergeCollectionWithSeeds(seedState.equipment, remoteEquipment, deletedIds),
+      agriProducts: mergeCollectionWithSeeds(seedState.agriProducts, remoteProducts, deletedIds),
+      farmerServices: mergeCollectionWithSeeds(seedState.farmerServices, remoteServices, deletedIds),
+      sellers: mergeCollectionWithSeeds(seedState.sellers, remoteSellers, deletedIds),
+      bookings: mergeCollectionWithSeeds(seedState.bookings, remoteBookings, deletedIds),
+      ownerSubmissions: mergeCollectionWithSeeds(
+        seedState.ownerSubmissions,
+        remoteSubmissions,
+        deletedIds
+      ),
+      users,
+      notifications: seedState.notifications,
+      cropCategories: remoteCropCategories ?? seedState.cropCategories,
+      orders: remoteOrders,
+      serviceRequests: remoteServiceRequests,
+      wholesaleQuotes: remoteWholesaleQuotes,
+      wholesaleOffers: remoteWholesaleOffers,
+      contactInquiries: remoteContactInquiries,
+      siteContent,
+    }),
+    [
+      seedState,
+      remoteEquipment,
+      remoteProducts,
+      remoteServices,
+      remoteSellers,
+      remoteBookings,
+      remoteSubmissions,
+      users,
+      remoteCropCategories,
+      remoteOrders,
+      remoteServiceRequests,
+      remoteWholesaleQuotes,
+      remoteWholesaleOffers,
+      remoteContactInquiries,
+      siteContent,
+      deletedIds,
+    ]
+  );
+
+  // Strict Firestore writer helper — never silently swallows permission failures
+  const writeFirestoreDoc = useCallback(
+    async (
+      collectionName: string,
+      docId: string,
+      data: Record<string, unknown>,
+      actionLabel: string,
+      merge = true
+    ): Promise<void> => {
+      if (!db) {
+        const msg = `${actionLabel} failed: Firebase Firestore is not initialized.`;
+        showToast(msg, 'error');
+        throw new Error(msg);
       }
-
-      // Fallback to Express backend state
       try {
-        const res = await fetch('/api/state');
-        if (active && res.ok && !hasLocalEditsRef.current) {
-          const serverData = (await res.json()) as Partial<PlatformState>;
-          const merged = mergeWithInitial(serverData);
-          setState(merged);
-        }
-      } catch {
-        // Keep seeded initial state
+        const clean = stripUndefinedDeep({
+          ...data,
+          updatedAt: serverTimestamp(),
+        });
+        await setDoc(doc(db, collectionName, docId), clean, { merge });
+      } catch (err) {
+        const msg = formatFirebaseWriteError(err, actionLabel);
+        showToast(msg, 'error');
+        throw new Error(msg);
       }
-    };
+    },
+    [showToast]
+  );
 
-    void hydrate();
-    return () => {
-      active = false;
-    };
-  }, []);
+  const deleteFirestoreDocAndTombstone = useCallback(
+    async (collectionName: string, docId: string, actionLabel: string): Promise<void> => {
+      if (!db) {
+        const msg = `${actionLabel} failed: Firebase Firestore is not initialized.`;
+        showToast(msg, 'error');
+        throw new Error(msg);
+      }
+      try {
+        await deleteDoc(doc(db, collectionName, docId));
+        await setDoc(
+          doc(db, 'siteContent', 'main'),
+          {
+            deletedSeedIds: arrayUnion(docId),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      } catch (err) {
+        const msg = formatFirebaseWriteError(err, actionLabel);
+        showToast(msg, 'error');
+        throw new Error(msg);
+      }
+    },
+    [showToast]
+  );
+
+  const assertNoBase64Images = (urls: Array<string | undefined>) => {
+    for (const url of urls) {
+      if (isDataUrl(url)) {
+        const msg =
+          'Images must be uploaded to Firebase Storage or linked via HTTPS URL (base64 images cannot be stored in Firestore).';
+        showToast(msg, 'error');
+        throw new Error(msg);
+      }
+    }
+  };
 
   // --- PRODUCTS CRUD ---
   const createProduct = useCallback(
     async (payload: Partial<AgriProduct>): Promise<AgriProduct> => {
+      assertNoBase64Images([payload.image]);
       const vertical: AgriProduct['vertical'] = payload.vertical || 'seeds';
       const price = Math.max(1, Number(payload.price ?? 450));
       const mrp = Math.max(price, Number(payload.mrp ?? Math.round(price * 1.12)));
@@ -313,60 +441,36 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         organicCertification: payload.organicCertification,
       };
 
-      commitState((prev) => ({
-        ...prev,
-        agriProducts: [newProduct, ...prev.agriProducts],
-      }));
-
-      void fetch('/api/products', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newProduct),
-      }).catch(() => undefined);
-
-      showToast('Updated live on website');
+      await writeFirestoreDoc('products', newProduct.id, { ...newProduct }, 'Adding product');
+      showToast('Saved to Firebase & updated live across all devices');
       return newProduct;
     },
-    [commitState, showToast]
+    [writeFirestoreDoc, showToast]
   );
 
   const updateProduct = useCallback(
     async (productId: string, patch: Partial<AgriProduct>): Promise<void> => {
-      commitState((prev) => ({
-        ...prev,
-        agriProducts: prev.agriProducts.map((p) => (p.id === productId ? { ...p, ...patch } : p)),
-      }));
-
-      void fetch(`/api/products/${encodeURIComponent(productId)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      }).catch(() => undefined);
-
-      showToast('Updated live on website');
+      assertNoBase64Images([patch.image]);
+      const existing = state.agriProducts.find((p) => p.id === productId);
+      const mergedDoc = existing ? { ...existing, ...patch, id: productId } : { ...patch, id: productId };
+      await writeFirestoreDoc('products', productId, mergedDoc as Record<string, unknown>, 'Saving product');
+      showToast('Saved to Firebase & updated live across all devices');
     },
-    [commitState, showToast]
+    [state.agriProducts, writeFirestoreDoc, showToast]
   );
 
   const deleteProduct = useCallback(
     async (productId: string): Promise<void> => {
-      commitState((prev) => ({
-        ...prev,
-        agriProducts: prev.agriProducts.filter((p) => p.id !== productId),
-      }));
-
-      void fetch(`/api/products/${encodeURIComponent(productId)}`, {
-        method: 'DELETE',
-      }).catch(() => undefined);
-
-      showToast('Product removed from live catalog');
+      await deleteFirestoreDocAndTombstone('products', productId, 'Deleting product');
+      showToast('Product removed live across all devices');
     },
-    [commitState, showToast]
+    [deleteFirestoreDocAndTombstone, showToast]
   );
 
   // --- EQUIPMENT CRUD ---
   const createEquipment = useCallback(
     async (payload: Partial<EquipmentItem>): Promise<EquipmentItem> => {
+      assertNoBase64Images(payload.images ?? []);
       const mode = payload.mode === 'buy' ? 'buy' : 'rent';
       const newEq: EquipmentItem = {
         id: payload.id || `eq-adm-${Date.now()}`,
@@ -388,7 +492,7 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         estimatedFuelPerHour: mode === 'rent' ? 220 : 0,
         ownerId: `adm-own-${Date.now()}`,
         ownerName: payload.ownerName?.trim() || 'Agro Connect Verified Partner',
-        ownerPhone: payload.ownerPhone?.trim() || '+91 98480 12000',
+        ownerPhone: payload.ownerPhone?.trim() || '',
         ownerType: mode === 'buy' ? 'dealer' : 'owner',
         ownerVerified: payload.ownerVerified !== false,
         rating: 4.9,
@@ -424,60 +528,90 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         featured: true,
       };
 
-      commitState((prev) => ({
-        ...prev,
-        equipment: [newEq, ...prev.equipment],
-      }));
-
-      void fetch('/api/equipment', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newEq),
-      }).catch(() => undefined);
-
-      showToast('Updated live on website');
+      await writeFirestoreDoc('equipment', newEq.id, { ...newEq }, 'Adding equipment');
+      showToast('Saved to Firebase & updated live across all devices');
       return newEq;
     },
-    [commitState, showToast]
+    [writeFirestoreDoc, showToast]
   );
 
   const updateEquipment = useCallback(
     async (equipmentId: string, patch: Partial<EquipmentItem>): Promise<void> => {
-      commitState((prev) => ({
-        ...prev,
-        equipment: prev.equipment.map((eq) => (eq.id === equipmentId ? { ...eq, ...patch } : eq)),
-      }));
-
-      void fetch(`/api/equipment/${encodeURIComponent(equipmentId)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      }).catch(() => undefined);
-
-      showToast('Updated live on website');
+      assertNoBase64Images(patch.images ?? []);
+      const existing = state.equipment.find((eq) => eq.id === equipmentId);
+      const mergedDoc = existing ? { ...existing, ...patch, id: equipmentId } : { ...patch, id: equipmentId };
+      await writeFirestoreDoc('equipment', equipmentId, mergedDoc as Record<string, unknown>, 'Saving equipment');
+      showToast('Saved to Firebase & updated live across all devices');
     },
-    [commitState, showToast]
+    [state.equipment, writeFirestoreDoc, showToast]
   );
 
   const deleteEquipment = useCallback(
     async (equipmentId: string): Promise<void> => {
-      commitState((prev) => ({
-        ...prev,
-        equipment: prev.equipment.filter((eq) => eq.id !== equipmentId),
-      }));
-
-      void fetch(`/api/equipment/${encodeURIComponent(equipmentId)}`, {
-        method: 'DELETE',
-      }).catch(() => undefined);
-
-      showToast('Equipment listing removed');
+      await deleteFirestoreDocAndTombstone('equipment', equipmentId, 'Deleting equipment');
+      showToast('Equipment removed live across all devices');
     },
-    [commitState, showToast]
+    [deleteFirestoreDocAndTombstone, showToast]
+  );
+
+  // --- FARMER SERVICES CRUD ---
+  const createService = useCallback(
+    async (payload: Partial<FarmerServiceItem>): Promise<FarmerServiceItem> => {
+      assertNoBase64Images([payload.image]);
+      const baseRate = Math.max(1, Number(payload.baseRate ?? 350));
+      const unit = payload.unit?.trim() || 'acre';
+      const newService: FarmerServiceItem = {
+        id: payload.id || `srv-${Date.now()}`,
+        title: payload.title?.trim() || 'New Field Service',
+        category: payload.category || 'Agronomy Advisory',
+        baseRate,
+        unit,
+        rateLabel: payload.rateLabel?.trim() || `₹${baseRate.toLocaleString('en-IN')} / ${unit}`,
+        turnaround: payload.turnaround?.trim() || 'Within 24 hours',
+        mandalsCovered: payload.mandalsCovered?.trim() || 'Siddipet & Gajwel Mandals',
+        providerName: payload.providerName?.trim() || 'Agro Connect Field Team',
+        providerPhone: payload.providerPhone?.trim() || undefined,
+        verified: payload.verified !== false,
+        image: payload.image?.trim() || DEFAULT_SERVICE_IMAGE,
+        description:
+          payload.description?.trim() ||
+          'Verified on-farm agricultural service coordinated through Agro Connect.',
+        highlights:
+          payload.highlights && payload.highlights.length > 0
+            ? payload.highlights
+            : ['Verified local team', 'Transparent per-unit pricing'],
+      };
+
+      await writeFirestoreDoc('services', newService.id, { ...newService }, 'Adding service');
+      showToast('Farmer service saved to Firebase & updated live');
+      return newService;
+    },
+    [writeFirestoreDoc, showToast]
+  );
+
+  const updateService = useCallback(
+    async (serviceId: string, patch: Partial<FarmerServiceItem>): Promise<void> => {
+      assertNoBase64Images([patch.image]);
+      const existing = state.farmerServices.find((s) => s.id === serviceId);
+      const mergedDoc = existing ? { ...existing, ...patch, id: serviceId } : { ...patch, id: serviceId };
+      await writeFirestoreDoc('services', serviceId, mergedDoc as Record<string, unknown>, 'Saving service');
+      showToast('Farmer service saved to Firebase & updated live');
+    },
+    [state.farmerServices, writeFirestoreDoc, showToast]
+  );
+
+  const deleteService = useCallback(
+    async (serviceId: string): Promise<void> => {
+      await deleteFirestoreDocAndTombstone('services', serviceId, 'Deleting service');
+      showToast('Farmer service removed live across all devices');
+    },
+    [deleteFirestoreDocAndTombstone, showToast]
   );
 
   // --- SELLERS & VERIFIED PARTNERS CRUD ---
   const createSeller = useCallback(
     async (payload: Partial<SellerPartner>): Promise<SellerPartner> => {
+      assertNoBase64Images([payload.photo]);
       const newSeller: SellerPartner = {
         id: payload.id || `sel-${Date.now()}`,
         name: payload.name?.trim() || 'New Verified Partner',
@@ -485,7 +619,7 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         village: payload.village?.trim() || 'Chinnakodur',
         mandal: payload.mandal?.trim() || 'Siddipet Mandal',
         district: payload.district?.trim() || 'Siddipet',
-        phone: payload.phone?.trim() || '+91 98480 12000',
+        phone: payload.phone?.trim() || '',
         gstNumber: payload.gstNumber?.trim() || '',
         verified: payload.verified !== false,
         status: payload.status || 'approved',
@@ -498,80 +632,143 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
           'Verified local agricultural partner supplying genuine inputs & equipment.',
       };
 
-      commitState((prev) => ({
-        ...prev,
-        sellers: [newSeller, ...prev.sellers],
-      }));
-
-      void fetch('/api/sellers', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newSeller),
-      }).catch(() => undefined);
-
-      showToast('Seller partner added and updated live');
+      await writeFirestoreDoc('sellers', newSeller.id, { ...newSeller }, 'Adding seller partner');
+      showToast('Seller partner saved to Firebase & updated live');
       return newSeller;
     },
-    [commitState, showToast]
+    [writeFirestoreDoc, showToast]
   );
 
   const updateSeller = useCallback(
     async (sellerId: string, patch: Partial<SellerPartner>): Promise<void> => {
-      commitState((prev) => ({
-        ...prev,
-        sellers: prev.sellers.map((s) => (s.id === sellerId ? { ...s, ...patch } : s)),
-      }));
-
-      void fetch(`/api/sellers/${encodeURIComponent(sellerId)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      }).catch(() => undefined);
+      assertNoBase64Images([patch.photo]);
+      const existing = state.sellers.find((s) => s.id === sellerId);
+      const mergedDoc = existing ? { ...existing, ...patch, id: sellerId } : { ...patch, id: sellerId };
+      await writeFirestoreDoc('sellers', sellerId, mergedDoc as Record<string, unknown>, 'Updating seller');
 
       if (patch.status === 'approved' && patch.verified) {
-        showToast('Seller approved & Verified Partner badge issued');
+        showToast('Seller approved & Verified Partner badge synced live');
       } else if (patch.status === 'rejected') {
         showToast('Seller status updated to Rejected');
       } else {
-        showToast('Changes saved and updated live');
+        showToast('Seller saved to Firebase & updated live');
       }
     },
-    [commitState, showToast]
+    [state.sellers, writeFirestoreDoc, showToast]
   );
 
   const deleteSeller = useCallback(
     async (sellerId: string): Promise<void> => {
-      commitState((prev) => ({
-        ...prev,
-        sellers: prev.sellers.filter((s) => s.id !== sellerId),
-      }));
-
-      void fetch(`/api/sellers/${encodeURIComponent(sellerId)}`, {
-        method: 'DELETE',
-      }).catch(() => undefined);
-
-      showToast('Seller partner removed');
+      await deleteFirestoreDocAndTombstone('sellers', sellerId, 'Deleting seller');
+      showToast('Seller partner removed live across all devices');
     },
-    [commitState, showToast]
+    [deleteFirestoreDocAndTombstone, showToast]
   );
 
-  // --- LIVE SITE SECTIONS (HERO, BANNER, VERTICAL HEADERS) ---
+  // --- LIVE SITE SECTIONS (HERO, BANNER, HEADERS, CONTACT, ABOUT, WHOLESALE) ---
   const updateSiteContent = useCallback(
     async (patch: Partial<SiteContent>): Promise<void> => {
-      commitState((prev) => ({
-        ...prev,
-        siteContent: mergeSiteContent(prev.siteContent, patch),
-      }));
-
-      void fetch('/api/site-content', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      }).catch(() => undefined);
-
-      showToast('Updated live on website');
+      assertNoBase64Images([
+        patch.homeHero?.heroImage,
+        patch.aboutContent?.primaryPhoto,
+        patch.aboutContent?.secondaryPhoto,
+        patch.wholesaleContent?.warehousePhoto,
+      ]);
+      const merged = mergeSiteContent(state.siteContent, patch);
+      await writeFirestoreDoc(
+        'siteContent',
+        'main',
+        { ...merged },
+        'Saving section content',
+        true
+      );
+      showToast('Section saved to Firebase & updated live across all devices');
     },
-    [commitState, showToast]
+    [state.siteContent, writeFirestoreDoc, showToast]
+  );
+
+  // --- WHOLESALE SUPPLY OFFERS ("SELL TO AGRO CONNECT") ---
+  const submitWholesaleOffer = useCallback(
+    async (payload: SubmitWholesaleOfferPayload): Promise<WholesaleOfferRecord> => {
+      assertNoBase64Images([payload.photoUrl]);
+      const offer: WholesaleOfferRecord = {
+        id: `WSO-2026-${Math.floor(100 + Math.random() * 899)}`,
+        businessName: payload.businessName.trim(),
+        contactPerson: payload.contactPerson.trim(),
+        phone: payload.phone.trim(),
+        email: payload.email.trim(),
+        village: payload.village.trim() || 'Siddipet',
+        mandal: payload.mandal.trim() || 'Siddipet Mandal',
+        category: payload.category,
+        productName: payload.productName.trim(),
+        availableBulkQty: payload.availableBulkQty.trim(),
+        wholesalePrice: Math.max(1, Number(payload.wholesalePrice)),
+        unitLabel: payload.unitLabel.trim() || 'per bag',
+        moq: payload.moq.trim() || '10 units',
+        photoUrl: payload.photoUrl.trim(),
+        notes: payload.notes.trim(),
+        status: 'pending',
+        createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
+      };
+
+      await writeFirestoreDoc('wholesaleOffers', offer.id, { ...offer }, 'Submitting wholesale supply offer');
+      showToast(`Wholesale supply offer ${offer.id} submitted to Agro Connect`);
+      return offer;
+    },
+    [writeFirestoreDoc, showToast]
+  );
+
+  const reviewWholesaleOffer = useCallback(
+    async (
+      offerId: string,
+      decision: 'approved' | 'rejected',
+      retailPrice?: number
+    ): Promise<void> => {
+      const offer = state.wholesaleOffers.find((o) => o.id === offerId);
+      if (!offer) return;
+
+      let publishedItemId = offer.publishedItemId;
+      let finalRetailPrice = retailPrice;
+
+      if (decision === 'approved') {
+        const computedRetail =
+          typeof retailPrice === 'number' && retailPrice > 0
+            ? Math.round(retailPrice)
+            : Math.round(offer.wholesalePrice * 1.15);
+        finalRetailPrice = computedRetail;
+
+        const vertical = mapWholesaleCategoryToVertical(offer.category);
+        if (vertical) {
+          const productPayload = buildProductFromWholesaleOffer(offer, computedRetail);
+          const created = await createProduct(productPayload);
+          publishedItemId = created.id;
+        } else {
+          const equipmentPayload = buildEquipmentFromWholesaleOffer(offer, computedRetail);
+          const created = await createEquipment(equipmentPayload);
+          publishedItemId = created.id;
+        }
+      }
+
+      const updatedOffer: WholesaleOfferRecord = {
+        ...offer,
+        status: decision,
+        retailPrice: finalRetailPrice,
+        publishedItemId,
+      };
+      await writeFirestoreDoc(
+        'wholesaleOffers',
+        offerId,
+        { ...updatedOffer },
+        'Updating wholesale offer'
+      );
+
+      showToast(
+        decision === 'approved'
+          ? `Offer approved & published live at ₹${(finalRetailPrice ?? 0).toLocaleString('en-IN')}`
+          : `Wholesale supply offer ${offerId} rejected`
+      );
+    },
+    [state.wholesaleOffers, createProduct, createEquipment, writeFirestoreDoc, showToast]
   );
 
   // --- OWNER APPROVALS ---
@@ -581,72 +778,56 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       decision: 'verified' | 'changes_requested' | 'rejected',
       adminNote?: string
     ): Promise<void> => {
-      commitState((prev) => {
-        const sub = prev.ownerSubmissions.find((s) => s.id === submissionId);
-        if (!sub) return prev;
-        let linkedEquipmentId = sub.linkedEquipmentId;
-        let nextEquipment = prev.equipment;
+      const sub = state.ownerSubmissions.find((s) => s.id === submissionId);
+      if (!sub) return;
 
-        if (decision === 'verified') {
-          if (!linkedEquipmentId) {
-            linkedEquipmentId = `eq-verified-${sub.id.toLowerCase()}`;
-            const newEq = buildEquipmentFromApprovedSubmission(sub, linkedEquipmentId);
-            nextEquipment = [newEq, ...prev.equipment];
-          } else {
-            nextEquipment = prev.equipment.map((eq) =>
-              eq.id === linkedEquipmentId ? { ...eq, ownerVerified: true } : eq
-            );
-          }
-        } else if (linkedEquipmentId) {
-          nextEquipment = prev.equipment.map((eq) =>
-            eq.id === linkedEquipmentId ? { ...eq, ownerVerified: false } : eq
-          );
+      let linkedEquipmentId = sub.linkedEquipmentId;
+      if (decision === 'verified') {
+        if (!linkedEquipmentId) {
+          linkedEquipmentId = `eq-verified-${sub.id.toLowerCase()}`;
+          const newEq = buildEquipmentFromApprovedSubmission(sub, linkedEquipmentId);
+          await writeFirestoreDoc('equipment', newEq.id, { ...newEq }, 'Publishing verified tractor');
+        } else {
+          await updateEquipment(linkedEquipmentId, { ownerVerified: true });
         }
+      } else if (linkedEquipmentId) {
+        await updateEquipment(linkedEquipmentId, { ownerVerified: false });
+      }
 
-        return {
-          ...prev,
-          equipment: nextEquipment,
-          ownerSubmissions: prev.ownerSubmissions.map((s) =>
-            s.id === submissionId
-              ? { ...s, status: decision, adminNote: adminNote?.trim() || '', linkedEquipmentId }
-              : s
-          ),
-        };
-      });
-
-      void fetch(`/api/admin/approvals/${encodeURIComponent(submissionId)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decision, adminNote }),
-      }).catch(() => undefined);
+      const nextSub: OwnerOnboardingSubmission = {
+        ...sub,
+        status: decision,
+        adminNote: adminNote?.trim() || '',
+        linkedEquipmentId,
+      };
+      await writeFirestoreDoc('ownerSubmissions', submissionId, { ...nextSub }, 'Updating owner approval');
 
       showToast(
         decision === 'verified'
-          ? 'Owner approved & Verified Badge issued live'
+          ? 'Owner approved & Verified Badge synced live'
           : 'Owner application status updated'
       );
     },
-    [commitState, showToast]
+    [state.ownerSubmissions, writeFirestoreDoc, updateEquipment, showToast]
   );
 
   const addCropCategory = useCallback(
     async (crop: string): Promise<void> => {
       const clean = crop.trim();
       if (!clean) return;
-      commitState((prev) => ({
-        ...prev,
-        cropCategories: prev.cropCategories.includes(clean)
-          ? prev.cropCategories
-          : [...prev.cropCategories, clean],
-      }));
-      void fetch('/api/admin/crops', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ crop: clean }),
-      }).catch(() => undefined);
+      const nextList = state.cropCategories.includes(clean)
+        ? state.cropCategories
+        : [...state.cropCategories, clean];
+      await writeFirestoreDoc(
+        'siteContent',
+        'main',
+        { cropCategories: nextList },
+        'Saving crop category',
+        true
+      );
       showToast(`Added crop category "${clean}"`);
     },
-    [commitState, showToast]
+    [state.cropCategories, writeFirestoreDoc, showToast]
   );
 
   // --- BOOKINGS ---
@@ -692,21 +873,11 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         notes: payload.notes?.trim() || '',
       };
 
-      commitState((prev) => ({
-        ...prev,
-        bookings: [newBooking, ...prev.bookings],
-      }));
-
-      void fetch('/api/bookings', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }).catch(() => undefined);
-
+      await writeFirestoreDoc('bookings', newBooking.id, { ...newBooking }, 'Submitting booking');
       showToast('Booking request submitted');
       return newBooking;
     },
-    [commitState, showToast, state.equipment]
+    [state.equipment, writeFirestoreDoc, showToast]
   );
 
   const updateBooking = useCallback(
@@ -714,56 +885,45 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
       bookingId: string,
       patch: { status?: BookingStatus; ownerConfirmedRate?: number }
     ): Promise<void> => {
-      commitState((prev) => {
-        const target = prev.bookings.find((b) => b.id === bookingId);
-        if (!target) return prev;
-        const nextStatus = patch.status ?? target.status;
-        let nextBreakdown = target.breakdown;
-        let nextRate = target.ownerConfirmedRate;
+      const target = state.bookings.find((b) => b.id === bookingId);
+      if (!target) return;
 
-        if (typeof patch.ownerConfirmedRate === 'number' && patch.ownerConfirmedRate > 0) {
-          nextRate = patch.ownerConfirmedRate;
-          const baseAmount = patch.ownerConfirmedRate * target.quantity;
-          const totalPayable =
-            baseAmount + target.breakdown.fuelCharge + target.breakdown.operatorCharge;
-          nextBreakdown = {
-            ...target.breakdown,
-            unitRate: patch.ownerConfirmedRate,
-            baseAmount,
-            totalPayable,
-            ownerCommissionOnCompletion: Math.round(baseAmount * 0.05),
-          };
-        }
+      const nextStatus = patch.status ?? target.status;
+      let nextBreakdown = target.breakdown;
+      let nextRate = target.ownerConfirmedRate;
 
-        const nextEquipment =
-          target.status !== 'completed' && nextStatus === 'completed'
-            ? prev.equipment.map((eq) =>
-                eq.id === target.equipmentId
-                  ? { ...eq, completedRentals: eq.completedRentals + 1 }
-                  : eq
-              )
-            : prev.equipment;
-
-        return {
-          ...prev,
-          equipment: nextEquipment,
-          bookings: prev.bookings.map((b) =>
-            b.id === bookingId
-              ? { ...b, status: nextStatus, ownerConfirmedRate: nextRate, breakdown: nextBreakdown }
-              : b
-          ),
+      if (typeof patch.ownerConfirmedRate === 'number' && patch.ownerConfirmedRate > 0) {
+        nextRate = patch.ownerConfirmedRate;
+        const baseAmount = patch.ownerConfirmedRate * target.quantity;
+        const totalPayable =
+          baseAmount + target.breakdown.fuelCharge + target.breakdown.operatorCharge;
+        nextBreakdown = {
+          ...target.breakdown,
+          unitRate: patch.ownerConfirmedRate,
+          baseAmount,
+          totalPayable,
+          ownerCommissionOnCompletion: Math.round(baseAmount * 0.05),
         };
-      });
+      }
 
-      void fetch(`/api/bookings/${encodeURIComponent(bookingId)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      }).catch(() => undefined);
+      const nextBooking: BookingRecord = {
+        ...target,
+        status: nextStatus,
+        ownerConfirmedRate: nextRate,
+        breakdown: nextBreakdown,
+      };
+      await writeFirestoreDoc('bookings', bookingId, { ...nextBooking }, 'Updating booking');
+
+      if (target.status !== 'completed' && nextStatus === 'completed') {
+        const eq = state.equipment.find((e) => e.id === target.equipmentId);
+        if (eq) {
+          await updateEquipment(eq.id, { completedRentals: eq.completedRentals + 1 });
+        }
+      }
 
       showToast('Booking updated live');
     },
-    [commitState, showToast]
+    [state.bookings, state.equipment, writeFirestoreDoc, updateEquipment, showToast]
   );
 
   const submitOnboarding = useCallback(
@@ -776,19 +936,11 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         submittedAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
         status: 'pending',
       };
-      commitState((prev) => ({
-        ...prev,
-        ownerSubmissions: [submission, ...prev.ownerSubmissions],
-      }));
-      void fetch('/api/onboarding', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }).catch(() => undefined);
+      await writeFirestoreDoc('ownerSubmissions', submission.id, { ...submission }, 'Submitting owner onboarding');
       showToast('Owner onboarding submitted for Admin verification');
       return submission;
     },
-    [commitState, showToast]
+    [writeFirestoreDoc, showToast]
   );
 
   const registerUser = useCallback(
@@ -797,7 +949,7 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         id: `usr-${Date.now()}`,
         name: payload.name?.trim() || 'Agro Connect Member',
         role: payload.role || 'farmer',
-        phone: payload.phone?.trim() || '+91 98480 00000',
+        phone: payload.phone?.trim() || '',
         village: payload.village?.trim() || 'Chinnakodur',
         mandal: payload.mandal?.trim() || 'Siddipet Mandal',
         district: payload.district?.trim() || 'Siddipet',
@@ -809,19 +961,11 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         gstNumber: payload.gstNumber,
         brandsStocked: payload.brandsStocked ?? [],
       };
-      commitState((prev) => ({
-        ...prev,
-        users: [user, ...prev.users],
-      }));
-      void fetch('/api/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }).catch(() => undefined);
+      setUsers((prev) => [user, ...prev]);
       showToast('Registration received');
       return user;
     },
-    [commitState, showToast]
+    [showToast]
   );
 
   const placeOrder = useCallback(
@@ -846,19 +990,11 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         status: 'Confirmed — Preparing Dispatch',
         createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
       };
-      commitState((prev) => ({
-        ...prev,
-        orders: [order, ...prev.orders],
-      }));
-      void fetch('/api/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }).catch(() => undefined);
+      await writeFirestoreDoc('orders', order.id, { ...order }, 'Placing order');
       showToast(`Order ${order.id} confirmed`);
       return order;
     },
-    [commitState, showToast]
+    [writeFirestoreDoc, showToast]
   );
 
   const bookService = useCallback(
@@ -887,19 +1023,11 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         status: 'Scheduled',
         createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
       };
-      commitState((prev) => ({
-        ...prev,
-        serviceRequests: [record, ...prev.serviceRequests],
-      }));
-      void fetch('/api/service-requests', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }).catch(() => undefined);
+      await writeFirestoreDoc('serviceRequests', record.id, { ...record }, 'Scheduling service');
       showToast(`Service ${record.id} scheduled`);
       return record;
     },
-    [commitState, showToast]
+    [writeFirestoreDoc, showToast]
   );
 
   const submitWholesaleQuote = useCallback(
@@ -928,19 +1056,11 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         status: 'Under B2B Review',
         createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
       };
-      commitState((prev) => ({
-        ...prev,
-        wholesaleQuotes: [quote, ...prev.wholesaleQuotes],
-      }));
-      void fetch('/api/wholesale-quotes', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }).catch(() => undefined);
+      await writeFirestoreDoc('wholesaleQuotes', quote.id, { ...quote }, 'Submitting wholesale quote');
       showToast('Wholesale quote submitted');
       return quote;
     },
-    [commitState, showToast]
+    [writeFirestoreDoc, showToast]
   );
 
   const submitContact = useCallback(
@@ -962,19 +1082,11 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         message: payload.message.trim(),
         createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '),
       };
-      commitState((prev) => ({
-        ...prev,
-        contactInquiries: [inquiry, ...prev.contactInquiries],
-      }));
-      void fetch('/api/contact', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      }).catch(() => undefined);
+      await writeFirestoreDoc('contactInquiries', inquiry.id, { ...inquiry }, 'Sending contact message');
       showToast('Message received by Agro Connect Desk');
       return inquiry;
     },
-    [commitState, showToast]
+    [writeFirestoreDoc, showToast]
   );
 
   return (
@@ -990,10 +1102,15 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
         createEquipment,
         updateEquipment,
         deleteEquipment,
+        createService,
+        updateService,
+        deleteService,
         createSeller,
         updateSeller,
         deleteSeller,
         updateSiteContent,
+        submitWholesaleOffer,
+        reviewWholesaleOffer,
         approveSubmission,
         addCropCategory,
         createBooking,

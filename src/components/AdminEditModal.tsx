@@ -1,27 +1,44 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Image as ImageIcon, Link2, Save, Trash2, Upload, X } from 'lucide-react';
+import {
+  AlertCircle,
+  Image as ImageIcon,
+  Link2,
+  Loader2,
+  Save,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import type {
+  AboutStatItem,
   AgriProduct,
   AgriProductVertical,
   AvailabilityStatus,
   EditableVerticalKey,
   EquipmentItem,
+  FarmerServiceItem,
   MachineryCategory,
   SellerPartner,
   SellerVertical,
   SiteContent,
   TrustStatItem,
+  WholesaleTierItem,
 } from '../types/agro';
 import { MANDALS } from '../data/seedData';
+import { isDataUrl, uploadImageToFirebaseStorage } from '../utils/firebaseMedia';
 import { ResilientImage } from './AgroLogo';
 
 export type AdminEditTarget =
   | { kind: 'product'; item: AgriProduct | null; defaultVertical?: AgriProductVertical }
   | { kind: 'equipment'; item: EquipmentItem | null; defaultMode?: 'rent' | 'buy' }
+  | { kind: 'service'; item: FarmerServiceItem | null }
   | { kind: 'seller'; item: SellerPartner | null }
   | { kind: 'section'; section: 'homeHero' }
   | { kind: 'section'; section: 'homeBanner' }
-  | { kind: 'section'; section: 'verticalHeader'; verticalKey: EditableVerticalKey };
+  | { kind: 'section'; section: 'verticalHeader'; verticalKey: EditableVerticalKey }
+  | { kind: 'section'; section: 'contactInfo' }
+  | { kind: 'section'; section: 'aboutContent' }
+  | { kind: 'section'; section: 'wholesaleContent' };
 
 interface AdminEditModalProps {
   target: AdminEditTarget | null;
@@ -32,6 +49,8 @@ interface AdminEditModalProps {
   onDeleteProduct: (id: string) => Promise<void>;
   onSaveEquipment: (item: EquipmentItem | null, data: Partial<EquipmentItem>) => Promise<void>;
   onDeleteEquipment: (id: string) => Promise<void>;
+  onSaveService?: (item: FarmerServiceItem | null, data: Partial<FarmerServiceItem>) => Promise<void>;
+  onDeleteService?: (id: string) => Promise<void>;
   onSaveSeller: (item: SellerPartner | null, data: Partial<SellerPartner>) => Promise<void>;
   onDeleteSeller: (id: string) => Promise<void>;
   onSaveSiteContent?: (patch: Partial<SiteContent>) => Promise<void>;
@@ -43,6 +62,8 @@ const DEFAULT_IMAGES: Record<string, string> = {
   'crop-protection': '/src/assets/images/crop_protection_bottles_1798127841962.jpg',
   organic: '/src/assets/images/organic_vermicompost_neem_1798127842949.jpg',
   equipment: '/src/assets/images/mahindra_red_tractor_1798126544845.jpg',
+  service: '/src/assets/images/farmer_drone_soil_service_1798127843955.jpg',
+  wholesale: '/src/assets/images/wholesale_agri_warehouse_1798127843637.jpg',
   hero: '/src/assets/images/hero_tractor_field_1798126543931.jpg',
 };
 
@@ -52,6 +73,8 @@ const QUICK_PRESET_PHOTOS = [
   { label: 'Fertilizer', src: '/src/assets/images/agri_fertilizer_granules_1798127838277.jpg' },
   { label: 'Crop Care', src: '/src/assets/images/crop_protection_bottles_1798127841962.jpg' },
   { label: 'Organic', src: '/src/assets/images/organic_vermicompost_neem_1798127842949.jpg' },
+  { label: 'Drone Service', src: '/src/assets/images/farmer_drone_soil_service_1798127843955.jpg' },
+  { label: 'Warehouse', src: '/src/assets/images/wholesale_agri_warehouse_1798127843637.jpg' },
   { label: 'Red Tractor', src: '/src/assets/images/mahindra_red_tractor_1798126544845.jpg' },
   { label: 'Blue Tractor', src: '/src/assets/images/swaraj_blue_tractor_1798126545483.jpg' },
   { label: 'Green Tractor', src: '/src/assets/images/green_rowcrop_tractor_1798126545996.jpg' },
@@ -66,43 +89,13 @@ const ALL_SELLER_VERTICALS: { id: SellerVertical; label: string }[] = [
   { id: 'equipment', label: 'Equipment' },
 ];
 
-function compressImageFile(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read selected file.'));
-    reader.onload = () => {
-      const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
-      if (!rawDataUrl) {
-        reject(new Error('Empty image data.'));
-        return;
-      }
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const maxWidth = 960;
-          const scale = img.width > maxWidth ? maxWidth / img.width : 1;
-          const w = Math.max(1, Math.round(img.width * scale));
-          const h = Math.max(1, Math.round(img.height * scale));
-          const canvas = document.createElement('canvas');
-          canvas.width = w;
-          canvas.height = h;
-          const ctx = canvas.getContext('2d');
-          if (!ctx) {
-            resolve(rawDataUrl);
-            return;
-          }
-          ctx.drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL('image/jpeg', 0.82));
-        } catch {
-          resolve(rawDataUrl);
-        }
-      };
-      img.onerror = () => resolve(rawDataUrl);
-      img.src = rawDataUrl;
-    };
-    reader.readAsDataURL(file);
-  });
-}
+const SERVICE_CATEGORY_OPTIONS: FarmerServiceItem['category'][] = [
+  'Drone Spraying',
+  'Soil Testing',
+  'Agronomy Advisory',
+  'Farm Labor',
+  'Transport & Logistics',
+];
 
 export const AdminEditModal: React.FC<AdminEditModalProps> = ({
   target,
@@ -113,17 +106,24 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
   onDeleteProduct,
   onSaveEquipment,
   onDeleteEquipment,
+  onSaveService,
+  onDeleteService,
   onSaveSeller,
   onDeleteSeller,
   onSaveSiteContent,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const secondaryFileInputRef = useRef<HTMLInputElement | null>(null);
   const [saving, setSaving] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [uploadNote, setUploadNote] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
-  // Shared Photo State
+  // Shared Primary & Secondary Photo State
   const [photoUrl, setPhotoUrl] = useState('');
+  const [secondaryPhotoUrl, setSecondaryPhotoUrl] = useState('');
 
   // Product Fields
   const [pName, setPName] = useState('');
@@ -157,7 +157,7 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
   const [eHp, setEHp] = useState('47');
   const [eYear, setEYear] = useState('2024');
   const [eOwnerName, setEOwnerName] = useState('');
-  const [eOwnerPhone, setEOwnerPhone] = useState('+91 98482 41109');
+  const [eOwnerPhone, setEOwnerPhone] = useState('');
   const [eVillage, setEVillage] = useState('Chinnakodur');
   const [eMandal, setEMandal] = useState('Siddipet Mandal');
   const [eHourlyRate, setEHourlyRate] = useState('450');
@@ -172,30 +172,69 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
   const [eImplements, setEImplements] = useState('Rotavator (6 ft), 9-Tyne Cultivator');
   const [eDescription, setEDescription] = useState('');
 
+  // Farmer Service Fields
+  const [fsTitle, setFsTitle] = useState('');
+  const [fsCategory, setFsCategory] = useState<FarmerServiceItem['category']>('Drone Spraying');
+  const [fsRateLabel, setFsRateLabel] = useState('₹450 / acre');
+  const [fsBaseRate, setFsBaseRate] = useState('450');
+  const [fsUnit, setFsUnit] = useState('acre');
+  const [fsTurnaround, setFsTurnaround] = useState('Within 24 hours');
+  const [fsMandals, setFsMandals] = useState('Siddipet, Gajwel & Warangal');
+  const [fsProviderName, setFsProviderName] = useState('');
+  const [fsProviderPhone, setFsProviderPhone] = useState('');
+  const [fsVerified, setFsVerified] = useState(true);
+  const [fsDescription, setFsDescription] = useState('');
+  const [fsHighlights, setFsHighlights] = useState('Verified local team, Fixed transparent pricing');
+
   // Seller Fields
   const [sName, setSName] = useState('');
   const [sType, setSType] = useState<SellerPartner['businessType']>('Authorized Dealer');
   const [sVillage, setSVillage] = useState('Chinnakodur');
   const [sMandal, setSMandal] = useState('Siddipet Mandal');
   const [sDistrict, setSDistrict] = useState('Siddipet');
-  const [sPhone, setSPhone] = useState('+91 98480 12000');
+  const [sPhone, setSPhone] = useState('');
   const [sGst, setSGst] = useState('');
   const [sStatus, setSStatus] = useState<SellerPartner['status']>('approved');
   const [sVerified, setSVerified] = useState(true);
   const [sVerticals, setSVerticals] = useState<SellerVertical[]>(['seeds', 'fertilizers']);
   const [sDescription, setSDescription] = useState('');
 
-  // Section Fields
+  // Section Fields (Hero, Banner, Vertical Header)
   const [secEyebrow, setSecEyebrow] = useState('');
   const [secHeadline, setSecHeadline] = useState('');
   const [secSubtext, setSecSubtext] = useState('');
+  const [secSubtext2, setSecSubtext2] = useState('');
   const [secTrustNote, setSecTrustNote] = useState('');
   const [secTrustStats, setSecTrustStats] = useState<TrustStatItem[]>([]);
+
+  // Contact Info Fields
+  const [cTopBarHelpline, setCTopBarHelpline] = useState('');
+  const [cHelplinePhone, setCHelplinePhone] = useState('');
+  const [cHelplineCaption, setCHelplineCaption] = useState('');
+  const [cWhatsapp, setCWhatsapp] = useState('');
+  const [cWhatsappCaption, setCWhatsappCaption] = useState('');
+  const [cEmail, setCEmail] = useState('');
+  const [cEmailCaption, setCEmailCaption] = useState('');
+  const [cHours, setCHours] = useState('');
+  const [cOfficeName, setCOfficeName] = useState('');
+  const [cAddr1, setCAddr1] = useState('');
+  const [cAddr2, setCAddr2] = useState('');
+
+  // About Us Fields
+  const [abStats, setAbStats] = useState<AboutStatItem[]>([]);
+  const [abOpsTitle, setAbOpsTitle] = useState('');
+  const [abOpsSubtitle, setAbOpsSubtitle] = useState('');
+
+  // Wholesale Fields
+  const [wsHighlights, setWsHighlights] = useState<{ title: string; subtitle: string }[]>([]);
+  const [wsTiers, setWsTiers] = useState<WholesaleTierItem[]>([]);
 
   useEffect(() => {
     if (!target) return;
     setConfirmDelete(false);
     setUploadNote(null);
+    setUploadError(null);
+    setSubmitError(null);
 
     if (target.kind === 'product') {
       const p = target.item;
@@ -236,7 +275,7 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
       setEHp(String(e?.horsepower ?? 47));
       setEYear(String(e?.year ?? 2024));
       setEOwnerName(e?.ownerName || '');
-      setEOwnerPhone(e?.ownerPhone || '+91 98482 41109');
+      setEOwnerPhone(e?.ownerPhone || '');
       setEVillage(e?.village || 'Chinnakodur');
       setEMandal(e?.mandal || 'Siddipet Mandal');
       setEHourlyRate(String(e?.hourlyRate ?? 450));
@@ -250,6 +289,23 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
       setECrops(e ? e.crops.join(', ') : 'Paddy, Cotton, Maize');
       setEImplements(e ? e.implements.join(', ') : 'Rotavator (6 ft), 9-Tyne Cultivator');
       setEDescription(e?.description || '');
+    } else if (target.kind === 'service') {
+      const srv = target.item;
+      setPhotoUrl(srv?.image || DEFAULT_IMAGES.service);
+      setFsTitle(srv?.title || '');
+      setFsCategory(srv?.category || 'Drone Spraying');
+      setFsRateLabel(srv?.rateLabel || '₹450 / acre');
+      setFsBaseRate(String(srv?.baseRate ?? 450));
+      setFsUnit(srv?.unit || 'acre');
+      setFsTurnaround(srv?.turnaround || 'Within 24 hours');
+      setFsMandals(srv?.mandalsCovered || 'Siddipet, Gajwel & Warangal');
+      setFsProviderName(srv?.providerName || '');
+      setFsProviderPhone(srv?.providerPhone || '');
+      setFsVerified(srv ? srv.verified : true);
+      setFsDescription(srv?.description || '');
+      setFsHighlights(
+        srv ? srv.highlights.join(', ') : 'Verified local team, Fixed transparent pricing'
+      );
     } else if (target.kind === 'seller') {
       const s = target.item;
       setPhotoUrl(s?.photo || DEFAULT_IMAGES.seeds);
@@ -258,7 +314,7 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
       setSVillage(s?.village || 'Chinnakodur');
       setSMandal(s?.mandal || 'Siddipet Mandal');
       setSDistrict(s?.district || 'Siddipet');
-      setSPhone(s?.phone || '+91 98480 12000');
+      setSPhone(s?.phone || '');
       setSGst(s?.gstNumber || '');
       setSStatus(s?.status || 'approved');
       setSVerified(s ? s.verified : true);
@@ -280,6 +336,41 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
         setSecHeadline(hdr.title);
         setSecSubtext(hdr.subtitle);
         setSecTrustNote(hdr.trustNote);
+      } else if (target.section === 'contactInfo') {
+        const c = siteContent.contactInfo;
+        setSecEyebrow(c.eyebrow);
+        setSecHeadline(c.headline);
+        setSecSubtext(c.subtext);
+        setCTopBarHelpline(c.topBarHelpline);
+        setCHelplinePhone(c.helplinePhone);
+        setCHelplineCaption(c.helplineCaption);
+        setCWhatsapp(c.whatsappNumber);
+        setCWhatsappCaption(c.whatsappCaption);
+        setCEmail(c.supportEmail);
+        setCEmailCaption(c.emailCaption);
+        setCHours(c.helpdeskHours);
+        setCOfficeName(c.officeName);
+        setCAddr1(c.officeAddressLine1);
+        setCAddr2(c.officeAddressLine2);
+      } else if (target.section === 'aboutContent') {
+        const a = siteContent.aboutContent;
+        setPhotoUrl(a.primaryPhoto || DEFAULT_IMAGES.hero);
+        setSecondaryPhotoUrl(a.secondaryPhoto || DEFAULT_IMAGES.wholesale);
+        setSecEyebrow(a.eyebrow);
+        setSecHeadline(a.headline);
+        setSecSubtext(a.storyParagraph1);
+        setSecSubtext2(a.storyParagraph2);
+        setAbStats(a.stats.map((s) => ({ ...s })));
+        setAbOpsTitle(a.operationsTitle);
+        setAbOpsSubtitle(a.operationsSubtitle);
+      } else if (target.section === 'wholesaleContent') {
+        const w = siteContent.wholesaleContent;
+        setPhotoUrl(w.warehousePhoto || DEFAULT_IMAGES.wholesale);
+        setSecEyebrow(w.eyebrow);
+        setSecHeadline(w.headline);
+        setSecSubtext(w.subtext);
+        setWsHighlights(w.highlights.map((h) => ({ ...h })));
+        setWsTiers(w.tiers.map((t) => ({ ...t })));
       }
     }
   }, [target, siteContent]);
@@ -287,11 +378,28 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
   if (!target) return null;
 
   const isEditingEntity =
-    (target.kind === 'product' || target.kind === 'equipment' || target.kind === 'seller') &&
+    (target.kind === 'product' ||
+      target.kind === 'equipment' ||
+      target.kind === 'service' ||
+      target.kind === 'seller') &&
     Boolean(target.item);
 
   const showPhotoSection =
-    target.kind !== 'section' || (target.kind === 'section' && target.section === 'homeHero');
+    target.kind !== 'section' ||
+    target.section === 'homeHero' ||
+    target.section === 'aboutContent' ||
+    target.section === 'wholesaleContent';
+
+  const storageFolder =
+    target.kind === 'product'
+      ? `products/${pVertical}`
+      : target.kind === 'equipment'
+        ? 'equipment'
+        : target.kind === 'service'
+          ? 'services'
+          : target.kind === 'seller'
+            ? 'sellers'
+            : `site/${target.section}`;
 
   const modalTitle =
     target.kind === 'product'
@@ -302,25 +410,53 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
         ? isEditingEntity
           ? 'Edit Tractor / Equipment & Photo'
           : 'Add New Tractor / Equipment'
-        : target.kind === 'seller'
+        : target.kind === 'service'
           ? isEditingEntity
-            ? 'Edit Seller / Partner Details'
-            : 'Add New Seller / Verified Partner'
-          : target.section === 'homeHero'
-            ? 'Edit Hero Section & Trust Stats'
-            : target.section === 'homeBanner'
-              ? 'Edit Partner Banner Section'
-              : 'Edit Page Header Section';
+            ? 'Edit Farmer Field Service'
+            : 'Add New Farmer Field Service'
+          : target.kind === 'seller'
+            ? isEditingEntity
+              ? 'Edit Seller / Partner Details'
+              : 'Add New Seller / Verified Partner'
+            : target.section === 'homeHero'
+              ? 'Edit Hero Section & Trust Stats'
+              : target.section === 'homeBanner'
+                ? 'Edit Partner Banner Section'
+                : target.section === 'contactInfo'
+                  ? 'Edit Contact Us & Helpline Details'
+                  : target.section === 'aboutContent'
+                    ? 'Edit About Us Story, Stats & Photos'
+                    : target.section === 'wholesaleContent'
+                      ? 'Edit Wholesale Page & Bulk Pricing Tiers'
+                      : 'Edit Page Header Section';
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    isSecondary = false
+  ) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+
+    setUploadError(null);
+    setUploadNote(null);
+    setUploadingPhoto(true);
     try {
-      const dataUrl = await compressImageFile(file);
-      setPhotoUrl(dataUrl);
-      setUploadNote(`Uploaded "${file.name}" — preview updated.`);
-    } catch {
-      setUploadNote('Could not read image file. Try a JPG/PNG or paste an image URL.');
+      const downloadUrl = await uploadImageToFirebaseStorage(file, storageFolder);
+      if (isSecondary) {
+        setSecondaryPhotoUrl(downloadUrl);
+      } else {
+        setPhotoUrl(downloadUrl);
+      }
+      setUploadNote(`Uploaded "${file.name}" to Firebase Storage — ready to save across all devices.`);
+    } catch (err) {
+      setUploadError(
+        err instanceof Error
+          ? err.message
+          : 'Firebase Storage upload failed. Paste a direct HTTPS image URL or update Storage rules.'
+      );
+    } finally {
+      setUploadingPhoto(false);
     }
   };
 
@@ -332,6 +468,15 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError(null);
+
+    if (isDataUrl(photoUrl) || isDataUrl(secondaryPhotoUrl)) {
+      setSubmitError(
+        'Base64 data URLs cannot be stored in Firestore. Upload via Firebase Storage or paste a public HTTPS image URL.'
+      );
+      return;
+    }
+
     setSaving(true);
     try {
       if (target.kind === 'product') {
@@ -434,7 +579,7 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
           horsepower: Math.max(15, Number(eHp) || 47),
           year: Number(eYear) || 2024,
           ownerName: eOwnerName.trim() || 'Agro Connect Verified Partner',
-          ownerPhone: eOwnerPhone.trim() || '+91 98482 41109',
+          ownerPhone: eOwnerPhone.trim(),
           village: eVillage.trim() || 'Chinnakodur',
           mandal: eMandal,
           hourlyRate: eMode === 'rent' ? Math.max(100, Number(eHourlyRate) || 450) : undefined,
@@ -453,6 +598,34 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
         };
 
         await onSaveEquipment(target.item, payload);
+      } else if (target.kind === 'service' && onSaveService) {
+        if (!fsTitle.trim()) return;
+        const baseRateNum = Math.max(1, Number(fsBaseRate) || 350);
+        const unitStr = fsUnit.trim() || 'acre';
+        const highlightsList = fsHighlights
+          .split(',')
+          .map((h) => h.trim())
+          .filter(Boolean);
+
+        const payload: Partial<FarmerServiceItem> = {
+          title: fsTitle.trim(),
+          category: fsCategory,
+          baseRate: baseRateNum,
+          unit: unitStr,
+          rateLabel: fsRateLabel.trim() || `₹${baseRateNum.toLocaleString('en-IN')} / ${unitStr}`,
+          turnaround: fsTurnaround.trim() || 'Within 24 hours',
+          mandalsCovered: fsMandals.trim() || 'Siddipet & Gajwel Mandals',
+          providerName: fsProviderName.trim() || 'Agro Connect Field Team',
+          providerPhone: fsProviderPhone.trim() || undefined,
+          verified: fsVerified,
+          image: photoUrl.trim() || DEFAULT_IMAGES.service,
+          description:
+            fsDescription.trim() ||
+            'Verified on-farm agricultural service coordinated through Agro Connect.',
+          highlights:
+            highlightsList.length > 0 ? highlightsList : ['Verified local team', 'Transparent rate'],
+        };
+        await onSaveService(target.item, payload);
       } else if (target.kind === 'seller') {
         if (!sName.trim()) return;
         const payload: Partial<SellerPartner> = {
@@ -461,7 +634,7 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
           village: sVillage.trim() || 'Chinnakodur',
           mandal: sMandal,
           district: sDistrict.trim() || 'Siddipet',
-          phone: sPhone.trim() || '+91 98480 12000',
+          phone: sPhone.trim(),
           gstNumber: sGst.trim().toUpperCase(),
           status: sStatus,
           verified: sStatus === 'approved' ? sVerified : false,
@@ -482,7 +655,8 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
               heroImage: photoUrl.trim() || siteContent.homeHero.heroImage,
               trustStats: secTrustStats.map((st, idx) => ({
                 title: st.title.trim() || siteContent.homeHero.trustStats[idx]?.title || '',
-                subtitle: st.subtitle.trim() || siteContent.homeHero.trustStats[idx]?.subtitle || '',
+                subtitle:
+                  st.subtitle.trim() || siteContent.homeHero.trustStats[idx]?.subtitle || '',
               })),
             },
           });
@@ -507,9 +681,73 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
               },
             },
           });
+        } else if (target.section === 'contactInfo') {
+          await onSaveSiteContent({
+            contactInfo: {
+              eyebrow: secEyebrow.trim() || siteContent.contactInfo.eyebrow,
+              headline: secHeadline.trim() || siteContent.contactInfo.headline,
+              subtext: secSubtext.trim() || siteContent.contactInfo.subtext,
+              topBarHelpline: cTopBarHelpline.trim() || siteContent.contactInfo.topBarHelpline,
+              helplinePhone: cHelplinePhone.trim() || siteContent.contactInfo.helplinePhone,
+              helplineCaption: cHelplineCaption.trim(),
+              whatsappNumber: cWhatsapp.trim() || siteContent.contactInfo.whatsappNumber,
+              whatsappCaption: cWhatsappCaption.trim(),
+              supportEmail: cEmail.trim() || 'saivardhan0016@gmail.com',
+              emailCaption: cEmailCaption.trim(),
+              helpdeskHours: cHours.trim() || siteContent.contactInfo.helpdeskHours,
+              officeName: cOfficeName.trim() || siteContent.contactInfo.officeName,
+              officeAddressLine1: cAddr1.trim() || siteContent.contactInfo.officeAddressLine1,
+              officeAddressLine2: cAddr2.trim() || siteContent.contactInfo.officeAddressLine2,
+            },
+          });
+        } else if (target.section === 'aboutContent') {
+          await onSaveSiteContent({
+            aboutContent: {
+              eyebrow: secEyebrow.trim() || siteContent.aboutContent.eyebrow,
+              headline: secHeadline.trim() || siteContent.aboutContent.headline,
+              storyParagraph1: secSubtext.trim() || siteContent.aboutContent.storyParagraph1,
+              storyParagraph2: secSubtext2.trim() || siteContent.aboutContent.storyParagraph2,
+              primaryPhoto: photoUrl.trim() || siteContent.aboutContent.primaryPhoto,
+              secondaryPhoto: secondaryPhotoUrl.trim() || siteContent.aboutContent.secondaryPhoto,
+              stats: abStats.map((st, idx) => ({
+                value: st.value.trim() || siteContent.aboutContent.stats[idx]?.value || '',
+                label: st.label.trim() || siteContent.aboutContent.stats[idx]?.label || '',
+              })),
+              operationsTitle: abOpsTitle.trim() || siteContent.aboutContent.operationsTitle,
+              operationsSubtitle:
+                abOpsSubtitle.trim() || siteContent.aboutContent.operationsSubtitle,
+            },
+          });
+        } else if (target.section === 'wholesaleContent') {
+          await onSaveSiteContent({
+            wholesaleContent: {
+              eyebrow: secEyebrow.trim() || siteContent.wholesaleContent.eyebrow,
+              headline: secHeadline.trim() || siteContent.wholesaleContent.headline,
+              subtext: secSubtext.trim() || siteContent.wholesaleContent.subtext,
+              warehousePhoto: photoUrl.trim() || siteContent.wholesaleContent.warehousePhoto,
+              highlights: wsHighlights.map((h, idx) => ({
+                title: h.title.trim() || siteContent.wholesaleContent.highlights[idx]?.title || '',
+                subtitle:
+                  h.subtitle.trim() || siteContent.wholesaleContent.highlights[idx]?.subtitle || '',
+              })),
+              tiers: wsTiers.map((t, idx) => ({
+                tier: t.tier.trim() || siteContent.wholesaleContent.tiers[idx]?.tier || '',
+                moq: t.moq.trim() || siteContent.wholesaleContent.tiers[idx]?.moq || '',
+                discount:
+                  t.discount.trim() || siteContent.wholesaleContent.tiers[idx]?.discount || '',
+                credit: t.credit.trim() || siteContent.wholesaleContent.tiers[idx]?.credit || '',
+                logistics:
+                  t.logistics.trim() || siteContent.wholesaleContent.tiers[idx]?.logistics || '',
+              })),
+            },
+          });
         }
       }
       onClose();
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : 'Failed to save changes to Firebase. Please retry.'
+      );
     } finally {
       setSaving(false);
     }
@@ -517,16 +755,21 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
 
   const handleDeleteConfirmed = async () => {
     if (!isEditingEntity) return;
+    setSubmitError(null);
     setSaving(true);
     try {
       if (target.kind === 'product' && target.item) {
         await onDeleteProduct(target.item.id);
       } else if (target.kind === 'equipment' && target.item) {
         await onDeleteEquipment(target.item.id);
+      } else if (target.kind === 'service' && target.item && onDeleteService) {
+        await onDeleteService(target.item.id);
       } else if (target.kind === 'seller' && target.item) {
         await onDeleteSeller(target.item.id);
       }
       onClose();
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Delete failed in Firebase.');
     } finally {
       setSaving(false);
     }
@@ -545,7 +788,7 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
         <div className="px-6 py-4 bg-[#FAF9F5] border-b border-[#E5E3DC] flex items-center justify-between gap-3">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#2D5A43]">
-              Live Storefront Inline Editor
+              Live Firebase Cloud Editor · Syncs Across All Devices
             </p>
             <h2 className="text-[18px] font-bold text-[#143A28]">{modalTitle}</h2>
           </div>
@@ -561,16 +804,28 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
 
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-5">
-          {/* PHOTO EDITOR SECTION (Upload from Device + Paste URL + Live Preview) */}
+          {submitError && (
+            <div
+              role="alert"
+              className="p-3.5 rounded-lg bg-[#FDF2F2] border border-[#F5C6C6] text-[12.5px] text-[#9B2C2C] flex items-start gap-2"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{submitError}</span>
+            </div>
+          )}
+
+          {/* PHOTO EDITOR SECTION (Firebase Storage Upload + Paste HTTPS URL + Live Preview) */}
           {showPhotoSection && (
             <div className="p-4 rounded-[12px] bg-[#FAF9F5] border border-[#E5E3DC] space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[13px] font-bold text-[#143A28] inline-flex items-center gap-1.5">
                   <ImageIcon className="w-4 h-4 text-[#2D5A43]" />
-                  Photo &amp; Live Preview
+                  {target.kind === 'section' && target.section === 'aboutContent'
+                    ? 'Primary Photo (Firebase Storage)'
+                    : 'Photo & Live Preview (Firebase Storage)'}
                 </span>
                 <span className="text-[11.5px] text-[#55635B]">
-                  Upload from device or paste image URL
+                  Uploads to cloud storage or paste HTTPS URL
                 </span>
               </div>
 
@@ -589,26 +844,40 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
                       ref={fileInputRef}
                       type="file"
                       accept="image/*"
-                      onChange={handleFileChange}
+                      onChange={(e) => void handleFileChange(e, false)}
                       className="hidden"
                       data-testid="admin-photo-file-input"
                     />
                     <button
                       type="button"
+                      disabled={uploadingPhoto}
                       onClick={() => fileInputRef.current?.click()}
-                      className="px-3 py-2 rounded-lg bg-[#143A28] hover:bg-[#2D5A43] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      className="px-3 py-2 rounded-lg bg-[#143A28] hover:bg-[#2D5A43] text-white text-[12.5px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                     >
-                      <Upload className="w-3.5 h-3.5" />
-                      Upload Photo from Device
+                      {uploadingPhoto ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5" />
+                      )}
+                      {uploadingPhoto ? 'Uploading to Cloud...' : 'Upload Photo to Firebase'}
                     </button>
                     {uploadNote && (
                       <span className="text-[11.5px] font-medium text-[#2D5A43]">{uploadNote}</span>
                     )}
                   </div>
 
+                  {uploadError && (
+                    <p
+                      role="alert"
+                      className="text-[12px] text-[#9B2C2C] bg-[#FDF2F2] border border-[#F5C6C6] rounded-lg px-2.5 py-1.5"
+                    >
+                      {uploadError}
+                    </p>
+                  )}
+
                   <div>
                     <label className="block text-[11.5px] font-semibold text-[#55635B] mb-1">
-                      Or Paste Image URL
+                      Or Paste Direct HTTPS Image URL
                     </label>
                     <div className="relative">
                       <Link2 className="w-3.5 h-3.5 text-[#6B7870] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -617,7 +886,7 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
                         data-testid="admin-photo-url-input"
                         value={photoUrl}
                         onChange={(e) => setPhotoUrl(e.target.value)}
-                        placeholder="https://... or /src/assets/images/..."
+                        placeholder="https://firebasestorage.googleapis.com/... or https://..."
                         className="w-full pl-8 pr-3 py-2 rounded-lg border border-[#E5E3DC] bg-white text-[12.5px] text-[#1A241E] focus:outline-none focus:border-[#143A28]"
                       />
                     </div>
@@ -631,6 +900,7 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
                         type="button"
                         onClick={() => {
                           setPhotoUrl(preset.src);
+                          setUploadError(null);
                           setUploadNote(`Applied "${preset.label}" photo.`);
                         }}
                         className={`px-2 py-0.5 rounded text-[11px] font-medium border cursor-pointer ${
@@ -645,29 +915,308 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
                   </div>
                 </div>
               </div>
-            </div>
-          )}
 
-          {/* SECTION EDITOR FIELDS */}
-          {target.kind === 'section' && (
-            <div className="space-y-4">
-              {target.section !== 'verticalHeader' && (
-                <div>
-                  <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
-                    Eyebrow / Overline Text
-                  </label>
+              {/* Secondary Photo for About Us */}
+              {target.kind === 'section' && target.section === 'aboutContent' && (
+                <div className="pt-3 border-t border-[#E5E3DC] space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-bold text-[#143A28]">
+                      Secondary About Photo
+                    </span>
+                    <input
+                      ref={secondaryFileInputRef}
+                      type="file"
+                      accept="image/*"
+                      onChange={(e) => void handleFileChange(e, true)}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingPhoto}
+                      onClick={() => secondaryFileInputRef.current?.click()}
+                      className="px-2.5 py-1 rounded-md border border-[#143A28] text-[#143A28] text-[11.5px] font-semibold cursor-pointer"
+                    >
+                      Upload Secondary Photo
+                    </button>
+                  </div>
                   <input
                     type="text"
-                    value={secEyebrow}
-                    onChange={(e) => setSecEyebrow(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
+                    value={secondaryPhotoUrl}
+                    onChange={(e) => setSecondaryPhotoUrl(e.target.value)}
+                    placeholder="https://... or /src/assets/images/..."
+                    className="w-full px-3 py-1.5 rounded-lg border border-[#E5E3DC] bg-white text-[12px]"
                   />
                 </div>
               )}
+            </div>
+          )}
+
+          {/* SECTION EDITOR: HERO, BANNER, VERTICAL HEADER */}
+          {target.kind === 'section' &&
+            (target.section === 'homeHero' ||
+              target.section === 'homeBanner' ||
+              target.section === 'verticalHeader') && (
+              <div className="space-y-4">
+                {target.section !== 'verticalHeader' && (
+                  <div>
+                    <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                      Eyebrow / Overline Text
+                    </label>
+                    <input
+                      type="text"
+                      value={secEyebrow}
+                      onChange={(e) => setSecEyebrow(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                    Headline / Title *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={secHeadline}
+                    onChange={(e) => setSecHeadline(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                    Subtext / Description
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={secSubtext}
+                    onChange={(e) => setSecSubtext(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
+                  />
+                </div>
+
+                {target.section === 'verticalHeader' && (
+                  <div>
+                    <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                      Trust Note Box
+                    </label>
+                    <input
+                      type="text"
+                      value={secTrustNote}
+                      onChange={(e) => setSecTrustNote(e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
+                    />
+                  </div>
+                )}
+
+                {target.section === 'homeHero' && secTrustStats.length > 0 && (
+                  <div className="pt-2 border-t border-[#EFECE4] space-y-3">
+                    <p className="text-[12.5px] font-bold text-[#143A28]">
+                      Trust Bar Stats (4 Pillars)
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {secTrustStats.map((stat, idx) => (
+                        <div
+                          key={idx}
+                          className="p-3 rounded-lg bg-[#FAF9F5] border border-[#E5E3DC] space-y-2"
+                        >
+                          <input
+                            type="text"
+                            value={stat.title}
+                            onChange={(e) =>
+                              setSecTrustStats((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, title: e.target.value } : item
+                                )
+                              )
+                            }
+                            placeholder={`Trust Stat ${idx + 1} Title`}
+                            className="w-full px-2.5 py-1.5 rounded border border-[#E5E3DC] bg-white text-[12.5px] font-semibold"
+                          />
+                          <input
+                            type="text"
+                            value={stat.subtitle}
+                            onChange={(e) =>
+                              setSecTrustStats((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, subtitle: e.target.value } : item
+                                )
+                              )
+                            }
+                            placeholder="Short description"
+                            className="w-full px-2.5 py-1.5 rounded border border-[#E5E3DC] bg-white text-[12px]"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+          {/* SECTION EDITOR: CONTACT US & HELPLINE DETAILS */}
+          {target.kind === 'section' && target.section === 'contactInfo' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2">
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Top Utility Bar Helpline Banner
+                </label>
+                <input
+                  type="text"
+                  value={cTopBarHelpline}
+                  onChange={(e) => setCTopBarHelpline(e.target.value)}
+                  placeholder="Verified Farm Machinery & Genuine Agri-Inputs · Support: ..."
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13px]"
+                />
+              </div>
 
               <div>
                 <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
-                  Headline / Title *
+                  Farmer Helpline / Phone Number *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={cHelplinePhone}
+                  onChange={(e) => setCHelplinePhone(e.target.value)}
+                  placeholder="+91 98480 XXXXX"
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px] font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Helpline Note
+                </label>
+                <input
+                  type="text"
+                  value={cHelplineCaption}
+                  onChange={(e) => setCHelplineCaption(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13px]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  WhatsApp Number *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={cWhatsapp}
+                  onChange={(e) => setCWhatsapp(e.target.value)}
+                  placeholder="+91 98480 XXXXX"
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px] font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  WhatsApp Note
+                </label>
+                <input
+                  type="text"
+                  value={cWhatsappCaption}
+                  onChange={(e) => setCWhatsappCaption(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13px]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Support Email *
+                </label>
+                <input
+                  type="email"
+                  required
+                  value={cEmail}
+                  onChange={(e) => setCEmail(e.target.value)}
+                  placeholder="saivardhan0016@gmail.com"
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Helpdesk Hours *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={cHours}
+                  onChange={(e) => setCHours(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13px]"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Office / HQ Name
+                </label>
+                <input
+                  type="text"
+                  value={cOfficeName}
+                  onChange={(e) => setCOfficeName(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Address Line 1
+                </label>
+                <input
+                  type="text"
+                  value={cAddr1}
+                  onChange={(e) => setCAddr1(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13px]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Address Line 2 (City / State / PIN)
+                </label>
+                <input
+                  type="text"
+                  value={cAddr2}
+                  onChange={(e) => setCAddr2(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13px]"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Contact Page Intro Subtext
+                </label>
+                <textarea
+                  rows={2}
+                  value={secSubtext}
+                  onChange={(e) => setSecSubtext(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13px]"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* SECTION EDITOR: ABOUT US */}
+          {target.kind === 'section' && target.section === 'aboutContent' && (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Eyebrow Label
+                </label>
+                <input
+                  type="text"
+                  value={secEyebrow}
+                  onChange={(e) => setSecEyebrow(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Main Mission Headline *
                 </label>
                 <input
                   type="text"
@@ -677,73 +1226,403 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
                   className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
                 />
               </div>
-
               <div>
                 <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
-                  Subtext / Description
+                  Story Paragraph 1
                 </label>
                 <textarea
                   rows={3}
                   value={secSubtext}
                   onChange={(e) => setSecSubtext(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13px]"
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Story Paragraph 2
+                </label>
+                <textarea
+                  rows={3}
+                  value={secSubtext2}
+                  onChange={(e) => setSecSubtext2(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13px]"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-[#EFECE4] space-y-2.5">
+                <p className="text-[12.5px] font-bold text-[#143A28]">4 Network Stats</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {abStats.map((st, idx) => (
+                    <div
+                      key={idx}
+                      className="p-3 rounded-lg bg-[#FAF9F5] border border-[#E5E3DC] space-y-1.5"
+                    >
+                      <input
+                        type="text"
+                        value={st.value}
+                        onChange={(e) =>
+                          setAbStats((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, value: e.target.value } : item
+                            )
+                          )
+                        }
+                        placeholder="Value (e.g. 480+)"
+                        className="w-full px-2.5 py-1.5 rounded border border-[#E5E3DC] bg-white text-[13px] font-mono font-bold"
+                      />
+                      <input
+                        type="text"
+                        value={st.label}
+                        onChange={(e) =>
+                          setAbStats((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, label: e.target.value } : item
+                            )
+                          )
+                        }
+                        placeholder="Stat label"
+                        className="w-full px-2.5 py-1.5 rounded border border-[#E5E3DC] bg-white text-[12px]"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 pt-2 border-t border-[#EFECE4]">
+                <div>
+                  <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                    Operations Desk Title
+                  </label>
+                  <input
+                    type="text"
+                    value={abOpsTitle}
+                    onChange={(e) => setAbOpsTitle(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                    Operations Desk Description
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={abOpsSubtitle}
+                    onChange={(e) => setAbOpsSubtitle(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13px]"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* SECTION EDITOR: WHOLESALE & BULK TIERS */}
+          {target.kind === 'section' && target.section === 'wholesaleContent' && (
+            <div className="space-y-4">
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Eyebrow Label
+                </label>
+                <input
+                  type="text"
+                  value={secEyebrow}
+                  onChange={(e) => setSecEyebrow(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Wholesale Headline *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={secHeadline}
+                  onChange={(e) => setSecHeadline(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Subtext
+                </label>
+                <textarea
+                  rows={2}
+                  value={secSubtext}
+                  onChange={(e) => setSecSubtext(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13px]"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-[#EFECE4] space-y-2.5">
+                <p className="text-[12.5px] font-bold text-[#143A28]">3 Highlight Metrics</p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {wsHighlights.map((h, idx) => (
+                    <div
+                      key={idx}
+                      className="p-2.5 rounded-lg bg-[#FAF9F5] border border-[#E5E3DC] space-y-1.5"
+                    >
+                      <input
+                        type="text"
+                        value={h.title}
+                        onChange={(e) =>
+                          setWsHighlights((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, title: e.target.value } : item
+                            )
+                          )
+                        }
+                        className="w-full px-2 py-1 rounded border border-[#E5E3DC] bg-white text-[12.5px] font-bold"
+                      />
+                      <input
+                        type="text"
+                        value={h.subtitle}
+                        onChange={(e) =>
+                          setWsHighlights((prev) =>
+                            prev.map((item, i) =>
+                              i === idx ? { ...item, subtitle: e.target.value } : item
+                            )
+                          )
+                        }
+                        className="w-full px-2 py-1 rounded border border-[#E5E3DC] bg-white text-[11.5px]"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="pt-2 border-t border-[#EFECE4] space-y-3">
+                <p className="text-[12.5px] font-bold text-[#143A28]">
+                  Bulk Volume Pricing Tiers (MOQ, Margin, Credit &amp; Logistics)
+                </p>
+                {wsTiers.map((tier, idx) => (
+                  <div
+                    key={idx}
+                    className="p-3 rounded-lg bg-[#FAF9F5] border border-[#E5E3DC] grid grid-cols-1 sm:grid-cols-2 gap-2"
+                  >
+                    <input
+                      type="text"
+                      value={tier.tier}
+                      onChange={(e) =>
+                        setWsTiers((prev) =>
+                          prev.map((t, i) => (i === idx ? { ...t, tier: e.target.value } : t))
+                        )
+                      }
+                      placeholder="Tier Name"
+                      className="sm:col-span-2 px-2.5 py-1.5 rounded border border-[#E5E3DC] bg-white text-[12.5px] font-semibold"
+                    />
+                    <input
+                      type="text"
+                      value={tier.moq}
+                      onChange={(e) =>
+                        setWsTiers((prev) =>
+                          prev.map((t, i) => (i === idx ? { ...t, moq: e.target.value } : t))
+                        )
+                      }
+                      placeholder="MOQ"
+                      className="px-2.5 py-1.5 rounded border border-[#E5E3DC] bg-white text-[12px]"
+                    />
+                    <input
+                      type="text"
+                      value={tier.discount}
+                      onChange={(e) =>
+                        setWsTiers((prev) =>
+                          prev.map((t, i) => (i === idx ? { ...t, discount: e.target.value } : t))
+                        )
+                      }
+                      placeholder="Wholesale Margin / Discount"
+                      className="px-2.5 py-1.5 rounded border border-[#E5E3DC] bg-white text-[12px]"
+                    />
+                    <input
+                      type="text"
+                      value={tier.credit}
+                      onChange={(e) =>
+                        setWsTiers((prev) =>
+                          prev.map((t, i) => (i === idx ? { ...t, credit: e.target.value } : t))
+                        )
+                      }
+                      placeholder="Credit Terms"
+                      className="px-2.5 py-1.5 rounded border border-[#E5E3DC] bg-white text-[12px]"
+                    />
+                    <input
+                      type="text"
+                      value={tier.logistics}
+                      onChange={(e) =>
+                        setWsTiers((prev) =>
+                          prev.map((t, i) => (i === idx ? { ...t, logistics: e.target.value } : t))
+                        )
+                      }
+                      placeholder="Logistics Coverage"
+                      className="px-2.5 py-1.5 rounded border border-[#E5E3DC] bg-white text-[12px]"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* FARMER SERVICE FORM FIELDS */}
+          {target.kind === 'service' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="sm:col-span-2">
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Service Title *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={fsTitle}
+                  onChange={(e) => setFsTitle(e.target.value)}
+                  placeholder="e.g. Precision Kisan Drone Spraying"
                   className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
                 />
               </div>
 
-              {target.section === 'verticalHeader' && (
-                <div>
-                  <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
-                    Trust Note Box
-                  </label>
-                  <input
-                    type="text"
-                    value={secTrustNote}
-                    onChange={(e) => setSecTrustNote(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
-                  />
-                </div>
-              )}
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Category *
+                </label>
+                <select
+                  value={fsCategory}
+                  onChange={(e) =>
+                    setFsCategory(e.target.value as FarmerServiceItem['category'])
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
+                >
+                  {SERVICE_CATEGORY_OPTIONS.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-              {target.section === 'homeHero' && secTrustStats.length > 0 && (
-                <div className="pt-2 border-t border-[#EFECE4] space-y-3">
-                  <p className="text-[12.5px] font-bold text-[#143A28]">Trust Bar Stats (4 Pillars)</p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {secTrustStats.map((stat, idx) => (
-                      <div
-                        key={idx}
-                        className="p-3 rounded-lg bg-[#FAF9F5] border border-[#E5E3DC] space-y-2"
-                      >
-                        <input
-                          type="text"
-                          value={stat.title}
-                          onChange={(e) =>
-                            setSecTrustStats((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, title: e.target.value } : item
-                              )
-                            )
-                          }
-                          placeholder={`Trust Stat ${idx + 1} Title`}
-                          className="w-full px-2.5 py-1.5 rounded border border-[#E5E3DC] bg-white text-[12.5px] font-semibold"
-                        />
-                        <input
-                          type="text"
-                          value={stat.subtitle}
-                          onChange={(e) =>
-                            setSecTrustStats((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, subtitle: e.target.value } : item
-                              )
-                            )
-                          }
-                          placeholder="Short description"
-                          className="w-full px-2.5 py-1.5 rounded border border-[#E5E3DC] bg-white text-[12px]"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Displayed Rate Label *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={fsRateLabel}
+                  onChange={(e) => setFsRateLabel(e.target.value)}
+                  placeholder="e.g. ₹450 / acre"
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px] font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Base Price (₹)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={fsBaseRate}
+                  onChange={(e) => setFsBaseRate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px] font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Billing Unit
+                </label>
+                <input
+                  type="text"
+                  value={fsUnit}
+                  onChange={(e) => setFsUnit(e.target.value)}
+                  placeholder="acre, sample, visit, trip"
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Provider Name *
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={fsProviderName}
+                  onChange={(e) => setFsProviderName(e.target.value)}
+                  placeholder="e.g. Deccan Agri-Drone Collective"
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Provider Phone (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={fsProviderPhone}
+                  onChange={(e) => setFsProviderPhone(e.target.value)}
+                  placeholder="+91 98480 XXXXX"
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px] font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Turnaround / Dispatch Time
+                </label>
+                <input
+                  type="text"
+                  value={fsTurnaround}
+                  onChange={(e) => setFsTurnaround(e.target.value)}
+                  placeholder="Same or next morning dispatch"
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Mandals Covered
+                </label>
+                <input
+                  type="text"
+                  value={fsMandals}
+                  onChange={(e) => setFsMandals(e.target.value)}
+                  placeholder="Siddipet, Gajwel, Narsampet"
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Highlights (comma separated)
+                </label>
+                <input
+                  type="text"
+                  value={fsHighlights}
+                  onChange={(e) => setFsHighlights(e.target.value)}
+                  placeholder="DGCA licensed pilots, Zero crop trampling, Sunrise slots"
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
+                />
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block text-[12px] font-semibold text-[#143A28] mb-1">
+                  Service Description
+                </label>
+                <textarea
+                  rows={3}
+                  value={fsDescription}
+                  onChange={(e) => setFsDescription(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] text-[13.5px]"
+                />
+              </div>
+
+              <label className="sm:col-span-2 inline-flex items-center gap-2 text-[13px] font-medium text-[#143A28] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={fsVerified}
+                  onChange={(e) => setFsVerified(e.target.checked)}
+                  className="accent-[#143A28] w-4 h-4"
+                />
+                Verified Partner Gold Badge
+              </label>
             </div>
           )}
 
@@ -1552,12 +2431,12 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || uploadingPhoto}
                 data-testid="admin-edit-save-btn"
                 className="px-5 py-2 rounded-lg bg-[#143A28] hover:bg-[#2D5A43] text-white text-[13px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
               >
                 <Save className="w-4 h-4" />
-                {saving ? 'Saving...' : 'Save Changes'}
+                {saving ? 'Syncing to Firebase...' : 'Save & Sync Live'}
               </button>
             </div>
           </div>

@@ -46,7 +46,10 @@ interface HomeViewProps {
   onSelectEquipment: (item: EquipmentItem) => void;
   onBookEquipment: (item: EquipmentItem) => void;
   onAddToCart: (product: AgriProduct) => void;
-  onNavigate: (view: AppView, opts?: { search?: string; equipmentMode?: 'rent' | 'buy' }) => void;
+  onNavigate: (
+    view: AppView,
+    opts?: { search?: string; equipmentMode?: 'rent' | 'buy'; focusSupply?: boolean }
+  ) => void;
   canEditInline?: boolean;
   onInlineEdit?: (target: AdminEditTarget) => void;
   onInlineDeleteProduct?: (id: string) => Promise<void>;
@@ -773,6 +776,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => onNavigate('wholesale', { focusSupply: true })}
+              data-testid="home-cta-supply-wholesale"
+              className="px-5 py-2.5 rounded-lg bg-[#D99B26] hover:bg-[#C2881B] text-[#143A28] text-[13.5px] font-bold cursor-pointer whitespace-nowrap"
+            >
+              Supply Wholesale to Agro Connect
+            </button>
             <button
               type="button"
               onClick={() => onNavigate('wholesale')}

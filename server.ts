@@ -40,6 +40,10 @@ function loadState(): PlatformState {
             Array.isArray(parsed.agriProducts) && parsed.agriProducts.length > 0
               ? parsed.agriProducts
               : initial.agriProducts,
+          farmerServices:
+            Array.isArray(parsed.farmerServices) && parsed.farmerServices.length > 0
+              ? parsed.farmerServices
+              : initial.farmerServices,
           sellers:
             Array.isArray(parsed.sellers) && parsed.sellers.length > 0
               ? parsed.sellers
@@ -47,6 +51,7 @@ function loadState(): PlatformState {
           orders: Array.isArray(parsed.orders) ? parsed.orders : [],
           serviceRequests: Array.isArray(parsed.serviceRequests) ? parsed.serviceRequests : [],
           wholesaleQuotes: Array.isArray(parsed.wholesaleQuotes) ? parsed.wholesaleQuotes : [],
+          wholesaleOffers: Array.isArray(parsed.wholesaleOffers) ? parsed.wholesaleOffers : [],
           contactInquiries: Array.isArray(parsed.contactInquiries) ? parsed.contactInquiries : [],
           siteContent: mergeSiteContent(initial.siteContent, parsed.siteContent),
         };

@@ -7,21 +7,17 @@ import {
   ShieldCheck,
   Sprout,
 } from 'lucide-react';
-import type { AppView } from '../types/agro';
-import { HERO_IMAGE } from '../data/seedData';
-import { IMG_SERVICES } from '../data/agriCatalogData';
+import type { AppView, SiteContent } from '../types/agro';
 import { AgroLogo, ResilientImage } from './AgroLogo';
+import { InlineSectionEditButton } from './InlineAdminControls';
+import type { AdminEditTarget } from './AdminEditModal';
 
 interface AboutUsViewProps {
+  siteContent: SiteContent;
+  canEditInline?: boolean;
+  onInlineEdit?: (target: AdminEditTarget) => void;
   onNavigate: (view: AppView) => void;
 }
-
-const NETWORK_STATS = [
-  { value: '180+', label: 'RC-Verified Tractor Owners' },
-  { value: '42', label: 'Villages Across 4 Mandals' },
-  { value: '4,800+', label: 'Completed Field Bookings' },
-  { value: '100%', label: 'Batch-Verified Agri-Inputs' },
-];
 
 const CORE_VALUES = [
   {
@@ -46,23 +42,38 @@ const CORE_VALUES = [
   },
 ];
 
-export const AboutUsView: React.FC<AboutUsViewProps> = ({ onNavigate }) => {
+export const AboutUsView: React.FC<AboutUsViewProps> = ({
+  siteContent,
+  canEditInline = false,
+  onInlineEdit,
+  onNavigate,
+}) => {
+  const about = siteContent.aboutContent;
+
   return (
     <div className="bg-[#FAF9F5] min-h-[calc(100vh-64px)] py-10">
       <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
         {/* Top Story Split */}
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center pb-10 border-b border-[#E5E3DC]">
           <div className="lg:col-span-6 space-y-5">
-            <AgroLogo showSubtext />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <AgroLogo showSubtext />
+              {canEditInline && onInlineEdit && (
+                <InlineSectionEditButton
+                  label="Edit About Section"
+                  testId="inline-edit-about-section"
+                  onClick={() => onInlineEdit({ kind: 'section', section: 'aboutContent' })}
+                />
+              )}
+            </div>
+            <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#2D5A43]">
+              {about.eyebrow}
+            </p>
             <h1 className="text-[32px] sm:text-[40px] font-bold text-[#143A28] tracking-[-0.025em] leading-[1.12]">
-              Fair farm machinery access and honest agri-inputs for every mandal.
+              {about.headline}
             </h1>
-            <p className="text-[15.5px] text-[#45534B] leading-relaxed">
-              Founded in 2026 in Siddipet, Telangana, Agro Connect bridges two persistent gaps in local Indian agriculture: smallholder farmers struggling to find reliable tractors during peak paddy and cotton windows, and tractor owners sitting idle between nearby villages.
-            </p>
-            <p className="text-[15px] text-[#45534B] leading-relaxed">
-              Today, Agro Connect operates as a unified agricultural network—combining RC-verified local machinery rentals, authorized dealer equipment sales, lab-tested seeds, fertilizers, organic inputs, and on-ground field services under one clear, transparent roof.
-            </p>
+            <p className="text-[15.5px] text-[#45534B] leading-relaxed">{about.storyParagraph1}</p>
+            <p className="text-[15px] text-[#45534B] leading-relaxed">{about.storyParagraph2}</p>
             <div className="pt-2 flex flex-wrap gap-3">
               <button
                 type="button"
@@ -85,15 +96,15 @@ export const AboutUsView: React.FC<AboutUsViewProps> = ({ onNavigate }) => {
           <div className="lg:col-span-6 grid grid-cols-12 gap-4">
             <div className="col-span-12 sm:col-span-7 rounded-[12px] overflow-hidden border border-[#E5E3DC] h-64 sm:h-80 bg-white">
               <ResilientImage
-                src={HERO_IMAGE}
+                src={about.primaryPhoto}
                 alt="Tractor working in sunlit Telangana farmland"
                 className="w-full h-full object-cover"
               />
             </div>
             <div className="col-span-12 sm:col-span-5 rounded-[12px] overflow-hidden border border-[#E5E3DC] h-64 sm:h-80 bg-white">
               <ResilientImage
-                src={IMG_SERVICES}
-                alt="Field agronomy and drone spraying operations"
+                src={about.secondaryPhoto}
+                alt="Agro Connect warehouse and mandal operations"
                 className="w-full h-full object-cover"
               />
             </div>
@@ -102,9 +113,9 @@ export const AboutUsView: React.FC<AboutUsViewProps> = ({ onNavigate }) => {
 
         {/* Verified Partner Network Stats */}
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {NETWORK_STATS.map((stat) => (
+          {about.stats.map((stat, idx) => (
             <div
-              key={stat.label}
+              key={`${stat.label}-${idx}`}
               className="bg-white border border-[#E5E3DC] rounded-[12px] p-6"
             >
               <p className="font-mono text-[28px] sm:text-[32px] font-bold text-[#143A28] tabular-nums">
@@ -148,11 +159,9 @@ export const AboutUsView: React.FC<AboutUsViewProps> = ({ onNavigate }) => {
         {/* Leadership & Ground Team Note */}
         <section className="bg-white border border-[#E5E3DC] rounded-[12px] p-6 sm:p-8 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
-            <h2 className="text-[20px] font-bold text-[#143A28]">
-              Mandal-Level Operations &amp; Agronomy Desk
-            </h2>
+            <h2 className="text-[20px] font-bold text-[#143A28]">{about.operationsTitle}</h2>
             <p className="text-[14px] text-[#45534B] leading-relaxed">
-              Our field coordinators operate directly out of Siddipet, Gajwel, Narsampet, and Huzurabad agricultural hubs—verifying tractor RCs in person, auditing partner warehouses, and supporting FPO bulk deliveries.
+              {about.operationsSubtitle}
             </p>
             <div className="flex flex-wrap gap-4 pt-1 text-[13px] text-[#2D5A43] font-medium">
               <span className="inline-flex items-center gap-1.5">

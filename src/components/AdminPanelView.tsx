@@ -35,7 +35,13 @@ interface AdminPanelViewProps {
   initialTab?: AdminTab;
 }
 
-type AdminTab = 'products' | 'equipment' | 'sellers' | 'approvals' | 'bookings';
+type AdminTab =
+  | 'products'
+  | 'equipment'
+  | 'sellers'
+  | 'approvals'
+  | 'wholesale-offers'
+  | 'bookings';
 
 const VERTICAL_LABELS: Record<AgriProductVertical, string> = {
   seeds: 'Seeds',
@@ -58,10 +64,14 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     createEquipment,
     updateEquipment,
     deleteEquipment,
+    createService,
+    updateService,
+    deleteService,
     createSeller,
     updateSeller,
     deleteSeller,
     approveSubmission,
+    reviewWholesaleOffer,
     updateBooking,
     addCropCategory,
   } = useAppData();
@@ -71,6 +81,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     equipment,
     sellers,
     ownerSubmissions: submissions,
+    wholesaleOffers,
     bookings,
     cropCategories,
   } = state;
@@ -96,10 +107,12 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [editingRateId, setEditingRateId] = useState<string | null>(null);
   const [rateInput, setRateInput] = useState('');
+  const [retailPrices, setRetailPrices] = useState<Record<string, string>>({});
 
   const commissionSummary = useMemo(() => calculateAdminCommissionSummary(bookings), [bookings]);
 
   const pendingApprovalsCount = submissions.filter((s) => s.status === 'pending').length;
+  const pendingWholesaleOffersCount = wholesaleOffers.filter((o) => o.status === 'pending').length;
   const approvedSellersCount = sellers.filter((s) => s.status === 'approved' && s.verified).length;
   const pendingSellersCount = sellers.filter((s) => s.status === 'pending').length;
 
@@ -329,11 +342,33 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     setNewCrop('');
   };
 
+  const handleReviewOffer = async (
+    offerId: string,
+    decision: 'approved' | 'rejected',
+    fallbackWholesalePrice: number
+  ) => {
+    setBusyId(offerId);
+    try {
+      const parsedRetail = Number(retailPrices[offerId]);
+      const retailPrice =
+        Number.isFinite(parsedRetail) && parsedRetail > 0
+          ? parsedRetail
+          : Math.round(fallbackWholesalePrice * 1.15);
+      await reviewWholesaleOffer(offerId, decision, decision === 'approved' ? retailPrice : undefined);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const TABS: { id: AdminTab; label: string }[] = [
+    { id: 'approvals', label: `Pending Owner Approvals (${pendingApprovalsCount})` },
+    {
+      id: 'wholesale-offers',
+      label: `Wholesale Supply Offers (${pendingWholesaleOffersCount})`,
+    },
     { id: 'products', label: `Manage Products & Photos (${agriProducts.length})` },
     { id: 'equipment', label: `Manage Tractors & Equipment (${equipment.length})` },
     { id: 'sellers', label: `Sellers & Verified Partners (${sellers.length})` },
-    { id: 'approvals', label: `Pending Owner Approvals (${pendingApprovalsCount})` },
     { id: 'bookings', label: `Bookings & Commissions (${bookings.length})` },
   ];
 
@@ -1197,6 +1232,163 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             </section>
           </div>
         )}
+
+        {/* TAB: WHOLESALE SUPPLY OFFERS ("SELL TO AGRO CONNECT") */}
+        {activeTab === 'wholesale-offers' && (
+          <section
+            className="bg-white border border-[#E5E3DC] rounded-[12px] overflow-hidden"
+            data-testid="admin-wholesale-offers-panel"
+          >
+            <div className="px-6 py-4 border-b border-[#E5E3DC]">
+              <h2 className="text-[16px] font-bold text-[#143A28]">
+                Wholesale Supply Offers — Direct Supplier Procurement ({wholesaleOffers.length})
+              </h2>
+              <p className="text-[12.5px] text-[#55635B]">
+                Review bulk lots offered by manufacturers, FPOs, and farmers. Set Agro Connect&apos;s retail selling price and click Approve &amp; Publish to push directly to the live catalog.
+              </p>
+            </div>
+
+            {wholesaleOffers.length === 0 ? (
+              <div className="p-10 text-center space-y-2">
+                <p className="text-[14.5px] font-semibold text-[#143A28]">
+                  No wholesale supply offers submitted yet.
+                </p>
+                <p className="text-[13px] text-[#55635B]">
+                  Offers submitted under &ldquo;Supply Wholesale to Agro Connect&rdquo; on the Wholesale page will sync here automatically in real time.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-[#EFECE4]">
+                {wholesaleOffers.map((offer) => {
+                  const defaultRetail = String(
+                    offer.retailPrice ?? Math.round(offer.wholesalePrice * 1.15)
+                  );
+                  const currentRetailInput = retailPrices[offer.id] ?? defaultRetail;
+                  const isBusy = busyId === offer.id;
+
+                  return (
+                    <div
+                      key={offer.id}
+                      className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                    >
+                      <div className="flex items-start gap-4 min-w-0">
+                        <div className="w-20 h-20 rounded-lg overflow-hidden border border-[#E5E3DC] bg-[#EFECE3] shrink-0">
+                          <ResilientImage
+                            src={offer.photoUrl}
+                            alt={offer.productName}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] font-semibold uppercase tracking-[0.06em] px-2 py-0.5 rounded bg-[#FAF9F5] border border-[#E5E3DC] text-[#2D5A43]">
+                              {offer.category}
+                            </span>
+                            <span className="font-mono text-[11.5px] text-[#55635B]">
+                              {offer.id}
+                            </span>
+                            <span
+                              className={`text-[11px] font-semibold px-2 py-0.5 rounded ${
+                                offer.status === 'approved'
+                                  ? 'bg-[#E9F3EC] text-[#143A28]'
+                                  : offer.status === 'rejected'
+                                    ? 'bg-[#FDF2F2] text-[#9B2C2C]'
+                                    : 'bg-[#FEF8EC] text-[#7D530C]'
+                              }`}
+                            >
+                              {offer.status === 'approved'
+                                ? 'Approved & Published Live'
+                                : offer.status === 'rejected'
+                                  ? 'Rejected'
+                                  : 'Pending Review'}
+                            </span>
+                          </div>
+
+                          <h3 className="text-[15.5px] font-bold text-[#143A28]">
+                            {offer.productName}
+                          </h3>
+                          <p className="text-[13px] text-[#3A4740]">
+                            <strong>{offer.businessName}</strong> · {offer.contactPerson} ·{' '}
+                            <span className="font-mono">{offer.phone}</span>
+                            {offer.email ? ` · ${offer.email}` : ''}
+                          </p>
+                          <p className="text-[12.5px] text-[#55635B]">
+                            {offer.village}, {offer.mandal} · Bulk Qty:{' '}
+                            <strong>{offer.availableBulkQty}</strong> · MOQ: {offer.moq} · Offered:{' '}
+                            <strong className="font-mono text-[#143A28]">
+                              {formatINR(offer.wholesalePrice)} {offer.unitLabel}
+                            </strong>
+                          </p>
+                          {offer.notes && (
+                            <p className="text-[12px] text-[#55635B] italic">{offer.notes}</p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-2.5 shrink-0">
+                        {offer.status === 'pending' ? (
+                          <>
+                            <label className="flex items-center gap-2 text-[12px] font-semibold text-[#143A28]">
+                              <span>Retail Price (₹):</span>
+                              <input
+                                type="number"
+                                min={1}
+                                value={currentRetailInput}
+                                onChange={(e) =>
+                                  setRetailPrices((prev) => ({
+                                    ...prev,
+                                    [offer.id]: e.target.value,
+                                  }))
+                                }
+                                className="w-28 px-2.5 py-1.5 rounded-lg border border-[#E5E3DC] bg-[#FAF9F5] font-mono text-[13px]"
+                              />
+                            </label>
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  void handleReviewOffer(
+                                    offer.id,
+                                    'approved',
+                                    offer.wholesalePrice
+                                  )
+                                }
+                                className="px-3.5 py-2 rounded-lg bg-[#143A28] hover:bg-[#2D5A43] text-white text-[12.5px] font-semibold cursor-pointer disabled:opacity-60 whitespace-nowrap"
+                              >
+                                {isBusy ? 'Publishing...' : 'Approve & Publish to Catalog'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() =>
+                                  void handleReviewOffer(
+                                    offer.id,
+                                    'rejected',
+                                    offer.wholesalePrice
+                                  )
+                                }
+                                className="px-3 py-2 rounded-lg border border-[#E5E3DC] hover:border-[#9B2C2C] text-[#9B2C2C] text-[12.5px] font-semibold cursor-pointer disabled:opacity-60"
+                              >
+                                Reject
+                              </button>
+                            </div>
+                          </>
+                        ) : (
+                          offer.retailPrice && (
+                            <div className="text-[12.5px] text-[#2D5A43] font-semibold">
+                              Published Retail: {formatINR(offer.retailPrice)}
+                            </div>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
       </div>
 
       {/* RC Document & Photo Inspection Modal */}
@@ -1321,6 +1513,14 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
           }
         }}
         onDeleteEquipment={deleteEquipment}
+        onSaveService={async (item, data) => {
+          if (item) {
+            await updateService(item.id, data);
+          } else {
+            await createService(data);
+          }
+        }}
+        onDeleteService={deleteService}
         onSaveSeller={async (item, data) => {
           if (item) {
             await updateSeller(item.id, data);
