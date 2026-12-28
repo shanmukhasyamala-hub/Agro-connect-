@@ -25,7 +25,7 @@ import type {
   WholesaleTierItem,
 } from '../types/agro';
 import { MANDALS } from '../data/seedData';
-import { isDataUrl, uploadImageToFirebaseStorage } from '../utils/firebaseMedia';
+import { isDataUrl, uploadImageToCloudinary } from '../utils/cloudinaryMedia';
 import { ResilientImage } from './AgroLogo';
 
 export type AdminEditTarget =
@@ -390,17 +390,6 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
     target.section === 'aboutContent' ||
     target.section === 'wholesaleContent';
 
-  const storageFolder =
-    target.kind === 'product'
-      ? `products/${pVertical}`
-      : target.kind === 'equipment'
-        ? 'equipment'
-        : target.kind === 'service'
-          ? 'services'
-          : target.kind === 'seller'
-            ? 'sellers'
-            : `site/${target.section}`;
-
   const modalTitle =
     target.kind === 'product'
       ? isEditingEntity
@@ -442,18 +431,18 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
     setUploadNote(null);
     setUploadingPhoto(true);
     try {
-      const downloadUrl = await uploadImageToFirebaseStorage(file, storageFolder);
+      const secureUrl = await uploadImageToCloudinary(file);
       if (isSecondary) {
-        setSecondaryPhotoUrl(downloadUrl);
+        setSecondaryPhotoUrl(secureUrl);
       } else {
-        setPhotoUrl(downloadUrl);
+        setPhotoUrl(secureUrl);
       }
-      setUploadNote(`Uploaded "${file.name}" to Firebase Storage — ready to save across all devices.`);
+      setUploadNote(`Uploaded "${file.name}" to Cloudinary — ready to save across all devices.`);
     } catch (err) {
       setUploadError(
         err instanceof Error
           ? err.message
-          : 'Firebase Storage upload failed. Paste a direct HTTPS image URL or update Storage rules.'
+          : 'Cloudinary upload failed. Paste a direct HTTPS image URL or retry.'
       );
     } finally {
       setUploadingPhoto(false);
@@ -472,7 +461,7 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
 
     if (isDataUrl(photoUrl) || isDataUrl(secondaryPhotoUrl)) {
       setSubmitError(
-        'Base64 data URLs cannot be stored in Firestore. Upload via Firebase Storage or paste a public HTTPS image URL.'
+        'Base64 data URLs cannot be stored in Firestore. Upload via Cloudinary or paste a public HTTPS image URL.'
       );
       return;
     }
@@ -814,18 +803,18 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
             </div>
           )}
 
-          {/* PHOTO EDITOR SECTION (Firebase Storage Upload + Paste HTTPS URL + Live Preview) */}
+          {/* PHOTO EDITOR SECTION (Cloudinary Upload + Paste HTTPS URL + Live Preview) */}
           {showPhotoSection && (
             <div className="p-4 rounded-[12px] bg-[#FAF9F5] border border-[#E5E3DC] space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[13px] font-bold text-[#143A28] inline-flex items-center gap-1.5">
                   <ImageIcon className="w-4 h-4 text-[#2D5A43]" />
                   {target.kind === 'section' && target.section === 'aboutContent'
-                    ? 'Primary Photo (Firebase Storage)'
-                    : 'Photo & Live Preview (Firebase Storage)'}
+                    ? 'Primary Photo (Cloudinary)'
+                    : 'Photo & Live Preview (Cloudinary)'}
                 </span>
                 <span className="text-[11.5px] text-[#55635B]">
-                  Uploads to cloud storage or paste HTTPS URL
+                  Uploads to Cloudinary or paste HTTPS URL
                 </span>
               </div>
 
@@ -859,7 +848,7 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
                       ) : (
                         <Upload className="w-3.5 h-3.5" />
                       )}
-                      {uploadingPhoto ? 'Uploading to Cloud...' : 'Upload Photo to Firebase'}
+                      {uploadingPhoto ? 'Uploading to Cloudinary...' : 'Upload Photo'}
                     </button>
                     {uploadNote && (
                       <span className="text-[11.5px] font-medium text-[#2D5A43]">{uploadNote}</span>
@@ -886,7 +875,7 @@ export const AdminEditModal: React.FC<AdminEditModalProps> = ({
                         data-testid="admin-photo-url-input"
                         value={photoUrl}
                         onChange={(e) => setPhotoUrl(e.target.value)}
-                        placeholder="https://firebasestorage.googleapis.com/... or https://..."
+                        placeholder="https://res.cloudinary.com/iui3wrfv/... or https://..."
                         className="w-full pl-8 pr-3 py-2 rounded-lg border border-[#E5E3DC] bg-white text-[12.5px] text-[#1A241E] focus:outline-none focus:border-[#143A28]"
                       />
                     </div>

@@ -28,7 +28,7 @@ import {
   mergeCollectionWithSeeds,
   stripUndefinedDeep,
 } from '../utils/firestoreSync';
-import { isDataUrl } from '../utils/firebaseMedia';
+import { isDataUrl } from '../utils/cloudinaryMedia';
 import type {
   AgriOrderRecord,
   AgriProduct,
@@ -390,7 +390,7 @@ export const AppDataProvider: React.FC<{ children: React.ReactNode }> = ({ child
     for (const url of urls) {
       if (isDataUrl(url)) {
         const msg =
-          'Images must be uploaded to Firebase Storage or linked via HTTPS URL (base64 images cannot be stored in Firestore).';
+          'Images must be uploaded via Cloudinary or linked via HTTPS URL (base64 images cannot be stored in Firestore).';
         showToast(msg, 'error');
         throw new Error(msg);
       }

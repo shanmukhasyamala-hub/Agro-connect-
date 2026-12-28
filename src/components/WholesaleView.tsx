@@ -22,7 +22,7 @@ import type {
 import type { SubmitWholesaleOfferPayload } from '../context/AppDataContext';
 import { MANDALS } from '../data/seedData';
 import { normalizeDisplayName } from '../utils/adminEditLogic';
-import { isDataUrl, uploadImageToFirebaseStorage } from '../utils/firebaseMedia';
+import { isDataUrl, uploadImageToCloudinary } from '../utils/cloudinaryMedia';
 import { ResilientImage } from './AgroLogo';
 import { InlineSectionEditButton } from './InlineAdminControls';
 import type { AdminEditTarget } from './AdminEditModal';
@@ -200,9 +200,9 @@ export const WholesaleView: React.FC<WholesaleViewProps> = ({
     setSupUploadMsg(null);
     setSupUploading(true);
     try {
-      const url = await uploadImageToFirebaseStorage(file, 'wholesale-offers');
-      setSupPhotoUrl(url);
-      setSupUploadMsg(`Uploaded "${file.name}" to Firebase Storage.`);
+      const secureUrl = await uploadImageToCloudinary(file);
+      setSupPhotoUrl(secureUrl);
+      setSupUploadMsg(`Uploaded "${file.name}" to Cloudinary.`);
     } catch (err) {
       setSupError(
         err instanceof Error
@@ -231,7 +231,7 @@ export const WholesaleView: React.FC<WholesaleViewProps> = ({
       return;
     }
     if (isDataUrl(supPhotoUrl)) {
-      setSupError('Upload the photo to Firebase Storage or paste a direct HTTPS image URL.');
+      setSupError('Upload the photo via Cloudinary or paste a direct HTTPS image URL.');
       return;
     }
 
@@ -624,11 +624,11 @@ export const WholesaleView: React.FC<WholesaleViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Product Photo Upload (Firebase Storage + HTTPS URL) */}
+                  {/* Product Photo Upload (Cloudinary + HTTPS URL) */}
                   <div className="p-4 rounded-[10px] bg-[#FAF9F5] border border-[#E5E3DC] space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[12.5px] font-semibold text-[#143A28]">
-                        Product Photo (Optional — uploaded to Firebase Storage)
+                        Product Photo (Optional — uploaded via Cloudinary)
                       </span>
                       <div className="flex items-center gap-2">
                         <input
