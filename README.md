@@ -35,11 +35,5 @@ Agro Connect is a full-stack, mobile-responsive agricultural marketplace and far
 - **Media Hosting:** Cloudinary (Unsigned Upload Preset)
 - **Deployment:** Vercel
 
----
 
-## 🚀 Local Setup
 
-1. **Clone the repository**
-   ```bash
-   git clone [https://github.com/shanmukhasyamala-hub/](https://github.com/shanmukhasyamala-hub/)<your-repo-name>.git
-   cd <your-repo-name>
